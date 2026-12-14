@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), version
 
 ## [Unreleased]
 
+### Fixed
+
+- **"The model returned an empty response" no longer fails a file on the first try.** Reasoning models (the default DeepSeek model among them) can spend the whole output budget thinking and return no text, which hit the short map-reduce part calls of long episodes most. An empty reply is now retried once; when the provider says the budget ran out (`finish_reason: length`) the retry gets four times the budget. If it still fails, the error names the reason (budget, content filter, tool call).
+
 ## [1.2.2] - 2026-10-20
 
 ### Security

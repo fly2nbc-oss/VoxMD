@@ -3,7 +3,7 @@ use std::time::Duration;
 use async_openai::config::OpenAIConfig;
 use async_openai::types::chat::{
     ChatCompletionRequestMessage, ChatCompletionRequestSystemMessageArgs,
-    ChatCompletionRequestUserMessageArgs, CreateChatCompletionRequestArgs,
+    ChatCompletionRequestUserMessageArgs, CreateChatCompletionRequestArgs, FinishReason,
 };
 use async_openai::Client;
 
@@ -113,12 +113,58 @@ async fn call_llm(
     system: &str,
     user: &str,
 ) -> Result<String, String> {
-    match call_once(client, model, Some((temperature, max_tokens)), system, user).await {
-        Err(e) if rejects_sampling_params(&e) => {
-            // Second and last attempt: provider defaults for both.
-            call_once(client, model, None, system, user).await
+    let mut sampling = Some((temperature, max_tokens));
+    let mut empty_retried = false;
+    loop {
+        match call_once(client, model, sampling, system, user).await {
+            Err(e) if sampling.is_some() && rejects_sampling_params(&e) => {
+                // Provider defaults for both; no budget left to raise after this.
+                sampling = None;
+            }
+            Err(e) if is_empty_response(&e) && !empty_retried => {
+                // One more attempt. A reasoning model that spent the whole budget
+                // thinking (finish_reason "length", no content) gets a larger one;
+                // anything else is retried as is, since it is usually transient.
+                empty_retried = true;
+                if e.contains(LENGTH_MARKER) {
+                    sampling = sampling.map(|(t, m)| (t, retry_budget(m)));
+                }
+            }
+            other => return other,
         }
-        other => other,
+    }
+}
+
+const EMPTY_RESPONSE: &str = "the model returned an empty response";
+const LENGTH_MARKER: &str = "finish_reason: length";
+
+fn is_empty_response(err: &str) -> bool {
+    err.starts_with(EMPTY_RESPONSE)
+}
+
+/// Budget for the retry after an empty, length-truncated reply: four times the
+/// first, at least the summary budget, at most the rewrite cap.
+fn retry_budget(first: u32) -> u32 {
+    first
+        .saturating_mul(4)
+        .max(SUMMARY_MAX_TOKENS)
+        .min(REWRITE_MAX_TOKENS)
+}
+
+/// The error text for an empty completion; names the finish reason so a log or
+/// the error panel says *why* (budget used up, content filter, tool call).
+fn empty_response_error(finish: Option<&FinishReason>) -> String {
+    match finish {
+        Some(FinishReason::Length) => format!(
+            "{EMPTY_RESPONSE} ({LENGTH_MARKER}; a reasoning model may have used the whole output budget)"
+        ),
+        Some(FinishReason::ContentFilter) => {
+            format!("{EMPTY_RESPONSE} (finish_reason: content_filter)")
+        }
+        Some(FinishReason::ToolCalls) | Some(FinishReason::FunctionCall) => {
+            format!("{EMPTY_RESPONSE} (finish_reason: tool_calls)")
+        }
+        Some(FinishReason::Stop) | None => EMPTY_RESPONSE.to_string(),
     }
 }
 
@@ -151,19 +197,21 @@ async fn call_once(
 
     let resp = client.chat().create(req).await.map_err(|e| e.to_string())?;
 
-    let text = resp
-        .choices
-        .first()
+    let choice = resp.choices.first();
+    let text = choice
         .and_then(|c| c.message.content.clone())
         .unwrap_or_default()
         .trim()
         .to_string();
 
-    // An empty completion (no choices, a content filter, or a tool-only reply) is
-    // a failure, not a successful empty summary — the caller would otherwise write
-    // a Markdown file with nothing but its heading.
+    // An empty completion (no choices, a content filter, a tool-only reply, or a
+    // reasoning model out of budget) is a failure, not a successful empty
+    // summary — the caller would otherwise write a Markdown file with nothing but
+    // its heading.
     if text.is_empty() {
-        return Err("the model returned an empty response".to_string());
+        return Err(empty_response_error(
+            choice.and_then(|c| c.finish_reason.as_ref()),
+        ));
     }
 
     Ok(text)
@@ -829,6 +877,10 @@ fn is_non_chat_model(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
+        empty_response_error, is_empty_response, retry_budget, FinishReason, LENGTH_MARKER,
+        SUMMARY_MAP_MAX_TOKENS, SUMMARY_MAX_TOKENS,
+    };
+    use super::{
         fmt_ts, format_transcript, interval_overlap, looks_like_context_overflow, parse_model_ids,
         rejects_sampling_params, rewrite_max_tokens, smooth_speaker_outliers, speakers_for_lines,
         split_lines_at_turns, split_transcript_parts_capped, summary_system_prompt, TranscriptLine,
@@ -939,6 +991,27 @@ mod tests {
         assert!(!rejects_sampling_params(
             "maximum context length is 8192 tokens"
         ));
+    }
+
+    #[test]
+    fn empty_response_names_the_finish_reason() {
+        let length = empty_response_error(Some(&FinishReason::Length));
+        assert!(is_empty_response(&length));
+        assert!(length.contains(LENGTH_MARKER));
+        let plain = empty_response_error(None);
+        assert!(is_empty_response(&plain));
+        assert!(!plain.contains(LENGTH_MARKER));
+        assert!(empty_response_error(Some(&FinishReason::ContentFilter)).contains("content_filter"));
+        // An empty reply must not be mistaken for a parameter rejection or an overflow.
+        assert!(!rejects_sampling_params(&length));
+        assert!(!looks_like_context_overflow(&length));
+    }
+
+    #[test]
+    fn retry_budget_grows_but_stays_capped() {
+        assert_eq!(retry_budget(SUMMARY_MAP_MAX_TOKENS), SUMMARY_MAX_TOKENS);
+        assert_eq!(retry_budget(SUMMARY_MAX_TOKENS), 32_768);
+        assert_eq!(retry_budget(REWRITE_MAX_TOKENS), REWRITE_MAX_TOKENS);
     }
 
     #[test]
