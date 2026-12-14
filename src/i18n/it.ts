@@ -169,6 +169,8 @@ export const it: Messages = {
   "settings.providerHint":
     "Scegliere un fornitore compila il suo URL di base. «Personalizzato» lascia liberi URL e modello.",
   "settings.apiKey": "Chiave API",
+  "settings.keyStorageKeyring": "Salvata nel portachiavi di sistema, non nel file delle impostazioni.",
+  "settings.keyStorageFile": "Nessun portachiavi di sistema trovato: la chiave è salvata nel file delle impostazioni.",
   "settings.verify": "Verifica",
   "settings.verifying": "Verifica in corso…",
   "settings.verifyTitle": "Verifica la chiave con l’elenco modelli del fornitore",

@@ -117,7 +117,7 @@ export const SETTINGS_INDEX: SettingIndexEntry[] = [
     field: "apiKey",
     label: "settings.apiKey",
     hint: "search.apiKeyHint",
-    keywords: "api key schluessel schlüssel token passwort password clave clef chiave",
+    keywords: "api key schluessel schlüssel token passwort password clave clef chiave keychain keyring schluesselbund schlüsselbund trousseau portachiavi llavero",
   },
   {
     id: "apiModel",

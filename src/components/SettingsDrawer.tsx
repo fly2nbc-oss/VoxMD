@@ -53,6 +53,8 @@ import type {
 import { LanguagePicker } from "./LanguagePicker";
 import { Modal } from "./Modal";
 import { NarrationSettings } from "./NarrationSettings";
+import { KeyStorageHint } from "./KeyStorageHint";
+import type { KeyStorage } from "../lib/secrets";
 import { TranscriptionEngineSettings } from "./TranscriptionEngineSettings";
 import { providerLabel } from "../lib/tts";
 
@@ -103,6 +105,8 @@ interface Props {
   onThemeChange: (mode: ThemeMode) => void;
   /** Update check: switch, status, "check now". Applied at once, not part of the Save flow. */
   updates: Updates;
+  /** Where the API keys are kept (credential store or settings file). */
+  keyStorage: KeyStorage;
 }
 
 export function SettingsDrawer({
@@ -127,6 +131,7 @@ export function SettingsDrawer({
   themeMode,
   onThemeChange,
   updates,
+  keyStorage,
 }: Props) {
   const { t, tn } = useT();
   const set = <K extends keyof AppConfig>(key: K, value: AppConfig[K]) =>
@@ -473,7 +478,7 @@ export function SettingsDrawer({
         <p className="field-hint settings-intro">
           {cloud ? t("settings.whisperIntroCloud") : t("settings.whisperIntro")}
         </p>
-        <TranscriptionEngineSettings config={config} ring={ring} set={set} />
+        <TranscriptionEngineSettings config={config} ring={ring} set={set} keyStorage={keyStorage} />
         <div className="settings-grid">
           {cloud ? (
             <div className={`field${ring("whisperModel")}`}>
@@ -766,6 +771,7 @@ export function SettingsDrawer({
             ) : (
               <p className="field-hint">{t("search.apiKeyHint")}</p>
             )}
+            <KeyStorageHint storage={keyStorage} />
           </div>
 
           {modelPicker}
@@ -846,7 +852,9 @@ export function SettingsDrawer({
       </>
     ),
 
-    voice: <NarrationSettings config={config} ring={ring} set={set} />,
+    voice: (
+      <NarrationSettings config={config} ring={ring} set={set} keyStorage={keyStorage} />
+    ),
 
     about: (
       <div className="about-panel">

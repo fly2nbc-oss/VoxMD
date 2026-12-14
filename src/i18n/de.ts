@@ -168,6 +168,8 @@ export const de: Messages = {
   "settings.providerHint":
     "Die Wahl eines Anbieters trägt dessen Basis-URL ein. „Benutzerdefiniert“ lässt URL und Modell frei.",
   "settings.apiKey": "API-Schlüssel",
+  "settings.keyStorageKeyring": "Gespeichert im Schlüsselbund des Systems, nicht in der Einstellungsdatei.",
+  "settings.keyStorageFile": "Kein Schlüsselbund gefunden: Der Key liegt in der Einstellungsdatei.",
   "settings.verify": "Prüfen",
   "settings.verifying": "Wird geprüft…",
   "settings.verifyTitle": "Den Schlüssel gegen die Modellliste des Anbieters prüfen",

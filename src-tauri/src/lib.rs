@@ -11,6 +11,7 @@ mod onnx_runtime;
 mod paths;
 mod pipeline;
 mod podcast;
+mod secrets;
 mod tts;
 mod update;
 mod voice;
@@ -182,6 +183,20 @@ async fn tts_preview(
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+/// Reads the API keys from the OS credential store. Blocking D-Bus / Win32
+/// calls, hence `async` (worker thread); may show an unlock prompt on Linux.
+#[tauri::command(async)]
+fn secrets_load() -> secrets::Loaded {
+    secrets::load()
+}
+
+/// Writes the API keys to the OS credential store; an empty key is deleted.
+/// An error means the frontend keeps the keys in the settings file instead.
+#[tauri::command(async)]
+fn secrets_save(keys: secrets::Keys) -> Result<(), String> {
+    secrets::save(&keys)
+}
+
 #[tauri::command]
 async fn tts_verify_key(config: AppConfig) -> Result<String, String> {
     let provider = tts::Provider::from_config(&config)?;
@@ -296,6 +311,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .invoke_handler(tauri::generate_handler![
+            secrets_load,
+            secrets_save,
             start_transcription,
             cancel_transcription,
             append_to_batch,

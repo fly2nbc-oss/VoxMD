@@ -4,16 +4,19 @@ import { useState } from "react";
 import { useT } from "../i18n/I18nProvider";
 import { toMsg } from "../lib/jobs";
 import { ELEVENLABS_MODELS, pricePerMillion, ttsKey } from "../lib/tts";
+import type { KeyStorage } from "../lib/secrets";
+import { KeyStorageHint } from "./KeyStorageHint";
 import type { AppConfig, TtsProvider } from "../types";
 
 interface Props {
   config: AppConfig;
   ring: (id: string) => string;
   set: <K extends keyof AppConfig>(key: K, value: AppConfig[K]) => void;
+  keyStorage: KeyStorage;
 }
 
 /** Settings ▸ Narrate: provider, its key with a check, and the model. */
-export function NarrationSettings({ config, ring, set }: Props) {
+export function NarrationSettings({ config, ring, set, keyStorage }: Props) {
   const { t } = useT();
   const [verifying, setVerifying] = useState(false);
   const [verifyMsg, setVerifyMsg] = useState("");
@@ -102,6 +105,7 @@ export function NarrationSettings({ config, ring, set }: Props) {
             {reusesSummaryKey ? t("settings.xaiKeyReuseHint") : t("settings.ttsKeyHint")}
           </p>
         )}
+        <KeyStorageHint storage={keyStorage} />
       </div>
 
       {xai ? null : (

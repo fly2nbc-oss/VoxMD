@@ -4,12 +4,15 @@ import { useState } from "react";
 import { useT } from "../i18n/I18nProvider";
 import { engineLabel, isCloudEngine, sttKey, TRANSCRIPTION_ENGINES } from "../lib/cloudStt";
 import { toMsg } from "../lib/jobs";
+import type { KeyStorage } from "../lib/secrets";
+import { KeyStorageHint } from "./KeyStorageHint";
 import type { AppConfig, TranscriptionEngine } from "../types";
 
 interface Props {
   config: AppConfig;
   ring: (id: string) => string;
   set: <K extends keyof AppConfig>(key: K, value: AppConfig[K]) => void;
+  keyStorage: KeyStorage;
 }
 
 /**
@@ -17,7 +20,7 @@ interface Props {
  * cloud engine its key. The key fields are the ones Narrate uses, so one key
  * serves both; Verify asks the same backend check Narrate does.
  */
-export function TranscriptionEngineSettings({ config, ring, set }: Props) {
+export function TranscriptionEngineSettings({ config, ring, set, keyStorage }: Props) {
   const { t } = useT();
   const [verifying, setVerifying] = useState(false);
   const [verifyMsg, setVerifyMsg] = useState("");
@@ -118,6 +121,7 @@ export function TranscriptionEngineSettings({ config, ring, set }: Props) {
               {reusesSummaryKey ? t("settings.xaiKeyReuseHint") : t("settings.sttKeyShared")}
             </p>
           )}
+          <KeyStorageHint storage={keyStorage} />
         </div>
       ) : null}
     </div>

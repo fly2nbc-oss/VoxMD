@@ -179,6 +179,7 @@ VoxMD works on your computer. Your audio, transcripts and settings never leave i
 - **The LLM you configure:** with an API key (or a local server such as Ollama), the transcript goes to *that* endpoint for the summary, **Improve** and **Translate**. Without a key nothing is sent.
 - **Cloud transcription, only if you pick it:** with the engine set to ElevenLabs Scribe or xAI Grok, each audio file of a batch is uploaded to that provider for transcription. The default engine is local Whisper, and dictation never leaves the computer.
 - **Narration, only when you start it:** in the Narrate mode the text you open is sent to the voice provider you chose (ElevenLabs or xAI), and the voice list and samples are fetched from it. With AI directions, the text also goes to your summary LLM. Dictation never uses these services; transcription only with a cloud engine (above).
+- **API keys stay in the system keychain:** the summary, ElevenLabs and xAI keys are kept in the operating system's credential store — Windows Credential Manager, or on Linux the Secret Service (GNOME Keyring, KWallet from 5.97, KeePassXC). On a Linux session without one, they stay in the settings file (`voxmd-settings.json`, plain text) as before, and *Settings* says so under each key field. Keys from an older version move into the keychain on the first start.
 - **Links you click:** the repository and the credits in *Settings ▸ About* open in your browser only on a click.
 
 ## Troubleshooting

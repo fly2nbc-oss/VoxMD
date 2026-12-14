@@ -169,6 +169,8 @@ export const es: Messages = {
   "settings.providerHint":
     "Elegir un proveedor rellena su URL base. «Personalizado» deja libres la URL y el modelo.",
   "settings.apiKey": "Clave API",
+  "settings.keyStorageKeyring": "Guardada en el llavero del sistema, no en el archivo de ajustes.",
+  "settings.keyStorageFile": "No se encontró un llavero del sistema: la clave se guarda en el archivo de ajustes.",
   "settings.verify": "Verificar",
   "settings.verifying": "Comprobando…",
   "settings.verifyTitle": "Comprobar la clave con la lista de modelos del proveedor",

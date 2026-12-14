@@ -55,6 +55,9 @@ symphonia = { version = "0.6", default-features = false, features = [
 ] }
 # Always-on platform backends (D-Bus inhibit on Linux, SetThreadExecutionState on Windows).
 keepawake = "0.6"
+# API keys go to the OS credential store (Windows Credential Manager, Secret
+# Service on Linux, Keychain on macOS). `crypto-rust` keeps OpenSSL out.
+keyring = { version = "3.6", features = ["windows-native", "sync-secret-service", "crypto-rust", "apple-native"] }
 cpal = "0.15"
 # `load-dynamic` on both: onnxruntime is fetched at runtime into the diarization
 # cache instead of being linked in — it was 18.7 MB of binary for a feature that

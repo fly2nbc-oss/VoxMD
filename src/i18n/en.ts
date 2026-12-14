@@ -173,6 +173,8 @@ export const en = {
   "settings.providerHint":
     "Picking a provider fills in its base URL. Custom leaves URL and model as free text.",
   "settings.apiKey": "API key",
+  "settings.keyStorageKeyring": "Stored in the system keychain, not in the settings file.",
+  "settings.keyStorageFile": "No system keychain found: the key is stored in the settings file.",
   "settings.verify": "Verify",
   "settings.verifying": "Checking…",
   "settings.verifyTitle": "Check the key against the provider’s model list",

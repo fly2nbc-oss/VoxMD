@@ -74,6 +74,8 @@ Commands that hit the filesystem, enumerate audio devices, `dlopen` the Vulkan l
 
 Backend messages (Whisper, the LLM call, file paths) stay English: they cross IPC as free text. `detailsForRow` translates only the placeholder shown *before* a backend message arrives.
 
+**API keys (`apiKey`, `elevenlabsApiKey`, `xaiApiKey`) are not stored in the settings file when a credential store exists.** `useConfigStore` asks `secrets_load` at start-up and merges with `combineLoaded` (`src/lib/secrets.ts`): a key still in the file wins and is migrated (first start after 1.3.0, or entered while the store was missing), then blanked in the file. `persist` writes changed keys with `secrets_save` and the file gets `withoutSecrets(config)`. If the store is missing or fails, `keyStorage` becomes `file` and keys go to the file as before — never lose a key because the keychain is locked. The in-memory `AppConfig` always carries the keys, so the backend still receives them with every command. A new secret field must be added to `SECRET_FIELDS` and `secrets::Keys` together.
+
 `AppConfig` crosses the boundary as a single struct. The Rust side (`config.rs`) uses `#[serde(rename_all = "camelCase")]`, so the Rust `snake_case` fields map 1:1 to the TS `camelCase` fields in `src/types.ts` / `src/defaults.ts`. **When adding a setting, update all of: `config.rs`, `types.ts`, `defaults.ts`, and the settings UI in `SettingsDrawer.tsx`.** Settings persist client-side via `@tauri-apps/plugin-store` (note the `whisperModelPath` → `whisperModel` serde alias for old stores). The processing queue is stored separately under `queueItems`.
 
 UI layout (not all in the settings drawer):
@@ -115,6 +117,7 @@ UI layout (not all in the settings drawer):
 | `meta.rs` | Audio tag reading (lofty), `.md` / podcast audio path derivation, filename sanitizing. |
 | `model_download.rs` | Whisper model presets, HF download into `~/.cache/voxmd/whisper/`, cache listing/clearing. |
 | `config.rs` | `AppConfig`, defaults, validation, summary-language resolution (`system` → OS locale → ISO 639-1). |
+| `secrets.rs` | API keys in the OS credential store (`keyring` 3: Windows Credential Manager, Linux Secret Service, macOS Keychain): `secrets_load` / `secrets_save`, an empty key deletes its entry. |
 | `update.rs` | The update check: one GET on `…/releases/latest`, only the redirect's `Location` is read (`version_in`). Whether and when to ask is the frontend's. |
 | `vulkan_runtime.rs` | Runtime Vulkan loader probe (`gpu_usable`); used by `vulkan_status`. |
 | `vulkan-stub/` | Static stub linked instead of system `libvulkan` so missing loader does not block process start. |

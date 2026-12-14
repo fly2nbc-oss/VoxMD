@@ -170,6 +170,8 @@ export const fr: Messages = {
   "settings.providerHint":
     "Choisir un fournisseur remplit son URL de base. « Personnalisé » laisse l’URL et le modèle libres.",
   "settings.apiKey": "Clé API",
+  "settings.keyStorageKeyring": "Enregistrée dans le trousseau du système, pas dans le fichier de réglages.",
+  "settings.keyStorageFile": "Aucun trousseau système trouvé : la clé est enregistrée dans le fichier de réglages.",
   "settings.verify": "Vérifier",
   "settings.verifying": "Vérification…",
   "settings.verifyTitle": "Vérifier la clé auprès de la liste de modèles du fournisseur",

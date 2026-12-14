@@ -55,6 +55,7 @@ export default function App() {
     saveUpdates,
     ready: storeReady,
     loadError,
+    keyStorage,
   } = useConfigStore();
   // Before `useBatchEvents`: that hook needs `t`, and App is the component that
   // provides the context, so it cannot read it back through `useT`.
@@ -807,6 +808,7 @@ export default function App() {
             themeMode={themeMode}
             onThemeChange={setThemeMode}
             updates={updates}
+            keyStorage={keyStorage}
           />
         ) : null}
 

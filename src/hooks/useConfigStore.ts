@@ -1,9 +1,19 @@
+import { invoke } from "@tauri-apps/api/core";
 import { Store } from "@tauri-apps/plugin-store";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { defaultConfig } from "../defaults";
 import { CONFIG_KEY, mergeConfig, QUEUE_KEY, STORE_FILE } from "../lib/configStore";
 import { UPDATE_KEY } from "../lib/update";
 import { toMsg } from "../lib/jobs";
+import {
+  combineLoaded,
+  pickSecrets,
+  sameSecrets,
+  withoutSecrets,
+  type KeyStorage,
+  type LoadedSecrets,
+  type Secrets,
+} from "../lib/secrets";
 import type { AppConfig, QueueItem } from "../types";
 
 export interface ConfigStore {
@@ -24,6 +34,9 @@ export interface ConfigStore {
   saveUpdates: (state: unknown) => Promise<void>;
   ready: boolean;
   loadError: string;
+  /** Where the API keys are kept: the OS credential store, or (when there is
+   *  none, e.g. Linux without a Secret Service) the settings file as before. */
+  keyStorage: KeyStorage;
 }
 
 export function useConfigStore(): ConfigStore {
@@ -31,6 +44,11 @@ export function useConfigStore(): ConfigStore {
   const [saved, setSaved] = useState<AppConfig>(defaultConfig);
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const [keyStorage, setKeyStorage] = useState<KeyStorage>("pending");
+  const keyStorageRef = useRef<KeyStorage>("pending");
+  /** The keys last written to the credential store; skips needless writes
+   *  (and unlock prompts) when an unrelated setting is persisted. */
+  const storedSecretsRef = useRef<Secrets | null>(null);
 
   const storeRef = useRef<Awaited<ReturnType<typeof Store.load>> | null>(null);
   /** Mirrors `config` so async callers read the current value. */
@@ -52,7 +70,30 @@ export function useConfigStore(): ConfigStore {
         const store = await Store.load(STORE_FILE, { autoSave: true, defaults: {} });
         storeRef.current = store;
         const saved = await store.get<AppConfig>(CONFIG_KEY);
-        const merged = mergeConfig(saved ?? undefined);
+        const fromFile = mergeConfig(saved ?? undefined);
+        let merged = fromFile;
+        let storage: KeyStorage = "file";
+        try {
+          const loaded = await invoke<LoadedSecrets>("secrets_load");
+          const combined = combineLoaded(fromFile, loaded);
+          merged = combined.config;
+          if (loaded.available) {
+            storage = "keyring";
+            if (combined.migrate) {
+              // Keys from an older version (or entered while the store was
+              // missing): into the credential store first, out of the file after.
+              await invoke("secrets_save", { keys: pickSecrets(merged) });
+              await store.set(CONFIG_KEY, withoutSecrets(merged));
+              await store.save();
+            }
+            storedSecretsRef.current = pickSecrets(merged);
+          }
+        } catch {
+          storage = "file";
+          storedSecretsRef.current = null;
+        }
+        keyStorageRef.current = storage;
+        setKeyStorage(storage);
         currentRef.current = merged;
         savedRef.current = merged;
         setSaved(merged);
@@ -75,7 +116,24 @@ export function useConfigStore(): ConfigStore {
     setConfigState(next);
     const store =
       storeRef.current ?? (await Store.load(STORE_FILE, { autoSave: true, defaults: {} }));
-    await store.set(CONFIG_KEY, next);
+    let toFile = next;
+    if (keyStorageRef.current === "keyring") {
+      const secrets = pickSecrets(next);
+      const stored = storedSecretsRef.current;
+      try {
+        if (!stored || !sameSecrets(stored, secrets)) {
+          await invoke("secrets_save", { keys: secrets });
+          storedSecretsRef.current = secrets;
+        }
+        toFile = withoutSecrets(next);
+      } catch {
+        // The store went away (locked, daemon stopped): keep the keys in the
+        // file rather than lose them. The next start moves them back.
+        keyStorageRef.current = "file";
+        setKeyStorage("file");
+      }
+    }
+    await store.set(CONFIG_KEY, toFile);
     await store.save();
   }, []);
 
@@ -122,5 +180,6 @@ export function useConfigStore(): ConfigStore {
     saveUpdates,
     ready,
     loadError,
+    keyStorage,
   };
 }
