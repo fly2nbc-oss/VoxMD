@@ -7,11 +7,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), version
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-14
+
 ### Added
 
 - **Transcription in the cloud, if you want it.** *Settings ▸ Transcription* now has an engine choice: local Whisper (default), ElevenLabs Scribe or xAI Grok. A cloud engine needs no model download and no GPU, labels speakers itself and can be cancelled mid-file; the audio is uploaded to the provider. Dictation stays local.
 
 - **Narrate mode (Vertonen): text back to speech.** A third mode turns a text or a VoxMD transcript into one MP3. An LLM (your summary provider) first works out who speaks which passage and how — or, without one, the text is split per paragraph and per labelled speaker. These stage directions are saved next to the text and can be edited before anything is spoken. Speech comes from ElevenLabs (v4, v3, Multilingual v2, Flash) or xAI Grok, with one voice for everyone or one per speaker, a sample button per voice and a cost estimate before you start. Pauses are real silence in the file; finished parts are cached, so a cancelled or failed run picks up where it stopped.
+
+### Security
+
+- **API keys moved into the system keychain.** The summary, ElevenLabs and xAI keys are no longer written in plain text to `voxmd-settings.json` but kept in Windows Credential Manager or, on Linux, the Secret Service (GNOME Keyring, KWallet from 5.97, KeePassXC). Keys saved by an earlier version are moved there on the first start and only then removed from the file. Where there is no keychain (a Linux session without a Secret Service), the keys stay in the file as before; a line under each key field in *Settings* says which applies.
 
 ### Changed
 
