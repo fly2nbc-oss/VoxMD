@@ -1,9 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Loader2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useT } from "../i18n/I18nProvider";
 import { toMsg } from "../lib/jobs";
 import { ELEVENLABS_MODELS, pricePerMillion, TTS_KEY_URLS, ttsKey } from "../lib/tts";
+import { newestModels } from "../lib/modelVersions";
 import type { KeyStorage } from "../lib/secrets";
 import { KeyLink } from "./KeyLink";
 import { KeyStorageHint } from "./KeyStorageHint";
@@ -19,6 +20,34 @@ interface Props {
 /** Settings ▸ Narrate: provider, its key with a check, and the model. */
 export function NarrationSettings({ config, ring, set, keyStorage }: Props) {
   const { t } = useT();
+  const [fetchedModels, setFetchedModels] = useState<Array<{ id: string; name: string }>>([]);
+  const elevenKey = config.elevenlabsApiKey.trim();
+  // The account's own model list, newest version per family; the built-in
+  // list stays as the fallback without a key or network.
+  useEffect(() => {
+    if (!elevenKey || config.ttsProvider === "xai") return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void invoke<Array<{ id: string; name: string }>>("tts_list_models", { config })
+        .then((m) => {
+          if (!cancelled) setFetchedModels(m);
+        })
+        .catch(() => {
+          if (!cancelled) setFetchedModels([]);
+        });
+    }, 600);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // Refetch only when the key or provider changes, not on every edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [elevenKey, config.ttsProvider]);
+  const modelChoices = useMemo(() => {
+    if (fetchedModels.length === 0) return ELEVENLABS_MODELS;
+    const keep = new Set(newestModels(fetchedModels.map((m) => m.id)));
+    return fetchedModels.filter((m) => keep.has(m.id)).map((m) => ({ id: m.id, label: m.name }));
+  }, [fetchedModels]);
   const [verifying, setVerifying] = useState(false);
   const [verifyMsg, setVerifyMsg] = useState("");
   const [verifyOk, setVerifyOk] = useState<boolean | null>(null);
@@ -124,12 +153,12 @@ export function NarrationSettings({ config, ring, set, keyStorage }: Props) {
             value={config.elevenlabsModel}
             onChange={(e) => set("elevenlabsModel", e.target.value)}
           >
-            {ELEVENLABS_MODELS.map((m) => (
+            {modelChoices.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.label}
               </option>
             ))}
-            {ELEVENLABS_MODELS.some((m) => m.id === config.elevenlabsModel) ? null : (
+            {modelChoices.some((m) => m.id === config.elevenlabsModel) ? null : (
               <option value={config.elevenlabsModel}>{config.elevenlabsModel}</option>
             )}
           </select>

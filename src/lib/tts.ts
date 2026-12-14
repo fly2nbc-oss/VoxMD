@@ -1,7 +1,8 @@
 import type { AppConfig, TtsProvider, VoiceProgressPayload, VoiceScript } from "../types";
 
 /**
- * ElevenLabs models offered in Settings. Audio tags ([whispers], [excited])
+ * ElevenLabs models offered in Settings until the account's own list
+ * (`tts_list_models`) has arrived, and whenever it cannot be fetched. Audio tags ([whispers], [excited])
  * only work on v3/v4; the others read them aloud, so the backend drops them.
  */
 export const ELEVENLABS_MODELS: Array<{ id: string; label: string }> = [
@@ -19,7 +20,8 @@ export const ELEVENLABS_MODELS: Array<{ id: string; label: string }> = [
  */
 export function pricePerMillion(config: AppConfig): number {
   if (config.ttsProvider === "xai") return 15;
-  return config.elevenlabsModel.startsWith("eleven_flash") ? 40 : 80;
+  const m = config.elevenlabsModel;
+  return m.startsWith("eleven_flash") || m.startsWith("eleven_turbo") ? 40 : 80;
 }
 
 export function estimateUsd(chars: number, config: AppConfig): number {

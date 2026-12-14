@@ -59,6 +59,7 @@ import { SettingsTransfer } from "./SettingsTransfer";
 import type { KeyStorage } from "../lib/secrets";
 import { TranscriptionEngineSettings } from "./TranscriptionEngineSettings";
 import { providerLabel } from "../lib/tts";
+import { newestModels } from "../lib/modelVersions";
 
 const CUSTOM_MODEL = "__custom__";
 const GITHUB_URL = "https://github.com/fly2nbc-oss/VoxMD";
@@ -200,6 +201,7 @@ export function SettingsDrawer({
       config.apiBaseUrl.trim() !== "" &&
       (config.apiKey.trim() !== "" || isLocalEndpoint(config.apiBaseUrl)),
   );
+  const [allModels, setAllModels] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [verifyMsg, setVerifyMsg] = useState("");
   const [verifyOk, setVerifyOk] = useState<boolean | null>(null);
@@ -275,7 +277,15 @@ export function SettingsDrawer({
     }
   };
 
-  const modelInList = llmModels.some((m) => m.id === config.apiModel);
+  // A local server lists exactly what the user pulled; filter only catalogs.
+  const filterModels = !isLocalEndpoint(config.apiBaseUrl);
+  const newestIds = useMemo(
+    () => new Set(filterModels ? newestModels(llmModels.map((m) => m.id)) : llmModels.map((m) => m.id)),
+    [llmModels, filterModels],
+  );
+  const shownModels = allModels ? llmModels : llmModels.filter((m) => newestIds.has(m.id));
+  const hiddenModels = llmModels.length - newestIds.size;
+  const modelInList = shownModels.some((m) => m.id === config.apiModel);
   const showModelSelect = llmModels.length > 0;
 
   /** Current value shown under each rail label, so the rail reads as a summary. */
@@ -372,7 +382,7 @@ export function SettingsDrawer({
                 : t("settings.selectModel")}
             </option>
           ) : null}
-          {llmModels.map((m) => (
+          {shownModels.map((m) => (
             <option key={m.id} value={m.id}>
               {m.id}
             </option>
@@ -405,6 +415,17 @@ export function SettingsDrawer({
             ? t("settings.modelHintCatalog")
             : t("settings.modelHintFree")}
       </p>
+      {showModelSelect && hiddenModels > 0 ? (
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={allModels}
+            disabled={!config.includeSummary}
+            onChange={(e) => setAllModels(e.target.checked)}
+          />
+          <span>{t("settings.olderModels", { n: hiddenModels })}</span>
+        </label>
+      ) : null}
     </div>
   );
 

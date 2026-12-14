@@ -166,6 +166,12 @@ fn voice_save_script(path: String, script: voice::VoiceScript) -> Result<String,
 }
 
 #[tauri::command]
+async fn tts_list_models(config: AppConfig) -> Result<Vec<tts::TtsModel>, String> {
+    let provider = tts::Provider::from_config(&config)?;
+    provider.list_models(&tts::http_client()?).await
+}
+
+#[tauri::command]
 async fn tts_list_voices(config: AppConfig) -> Result<Vec<tts::Voice>, String> {
     let provider = tts::Provider::from_config(&config)?;
     provider.list_voices(&tts::http_client()?).await
@@ -370,6 +376,7 @@ pub fn run() {
             cancel_voice_script,
             voice_save_script,
             tts_list_voices,
+            tts_list_models,
             tts_preview,
             tts_verify_key,
             start_voicing,

@@ -205,8 +205,8 @@ export const fr: Messages = {
   "settings.currentModel": "Actuel : {model}",
   "settings.modelId": "Identifiant du modèle",
   "settings.modelsLoading": "Chargement des modèles…",
-  "settings.modelHintCatalog":
-    "Modèles de chat proposés par ce fournisseur. Vérifiez la clé pour actualiser.",
+  "settings.modelHintCatalog": "Les modèles de chat actuels du fournisseur, la version la plus récente de chacun. Vérifiez la clé pour actualiser.",
+  "settings.olderModels": "Afficher aussi les anciennes versions ({n})",
   "settings.modelHintFree": "Identifiant du modèle tel qu’attendu par ce fournisseur.",
   "settings.summaryLanguage": "Langue du résumé",
   "settings.summaryLanguageHint": "Langue du texte écrit (pas celle de l’audio).",

@@ -38,6 +38,14 @@ pub struct Voice {
     pub preview_url: Option<String>,
 }
 
+/// A speech model the account can use, as the provider lists it.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TtsModel {
+    pub id: String,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Provider {
     ElevenLabs { key: String, model: String },
@@ -87,6 +95,28 @@ impl Provider {
         match self {
             Provider::ElevenLabs { model, .. } => format!("elevenlabs:{model}"),
             Provider::Xai { .. } => "xai".to_string(),
+        }
+    }
+
+    /// Text-to-speech models from the provider's own list. xAI has a single
+    /// speech model and no list, so it returns none.
+    pub async fn list_models(&self, http: &reqwest::Client) -> Result<Vec<TtsModel>, String> {
+        match self {
+            Provider::ElevenLabs { key, .. } => {
+                let resp = http
+                    .get(format!("{ELEVEN_BASE}/v1/models"))
+                    .header("xi-api-key", key)
+                    .send()
+                    .await
+                    .map_err(|e| format!("ElevenLabs: {e}"))?;
+                let status = resp.status();
+                let body = resp.text().await.map_err(|e| format!("ElevenLabs: {e}"))?;
+                if !status.is_success() {
+                    return Err(format!("ElevenLabs: HTTP {}", status.as_u16()));
+                }
+                Ok(parse_eleven_models(&body))
+            }
+            Provider::Xai { .. } => Ok(Vec::new()),
         }
     }
 
@@ -246,10 +276,44 @@ impl Provider {
     }
 }
 
-/// Eleven v3 and v4 (and their variants) take audio tags; the older models
-/// would read them aloud.
+/// The TTS-capable entries of ElevenLabs' `/v1/models` answer.
+fn parse_eleven_models(body: &str) -> Vec<TtsModel> {
+    #[derive(Deserialize)]
+    struct M {
+        model_id: String,
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        can_do_text_to_speech: bool,
+    }
+    serde_json::from_str::<Vec<M>>(body)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|m| m.can_do_text_to_speech)
+        .map(|m| TtsModel {
+            name: if m.name.trim().is_empty() {
+                m.model_id.clone()
+            } else {
+                m.name
+            },
+            id: m.model_id,
+        })
+        .collect()
+}
+
+/// Eleven v3 and later (and their variants) take audio tags; the older
+/// models would read them aloud. Read from the id, so a model released after
+/// this build (eleven_v5 …) works without an update.
 fn supports_audio_tags(model: &str) -> bool {
-    model.starts_with("eleven_v3") || model.starts_with("eleven_v4")
+    model
+        .strip_prefix("eleven_v")
+        .map(|rest| {
+            rest.chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+        })
+        .and_then(|n| n.parse::<u32>().ok())
+        .is_some_and(|n| n >= 3)
 }
 
 fn clean_tag(tag: &str) -> String {
@@ -525,5 +589,22 @@ mod tests {
     #[test]
     fn voice_ids_are_escaped() {
         assert_eq!(urlencode("abc/../x"), "abc%2F..%2Fx");
+    }
+
+    #[test]
+    fn eleven_model_list_keeps_speech_models_and_newer_tag_models() {
+        let body = r#"[
+            {"model_id":"eleven_v4","name":"Eleven v4","can_do_text_to_speech":true},
+            {"model_id":"eleven_english_sts_v2","name":"STS","can_do_text_to_speech":false},
+            {"model_id":"eleven_flash_v2_5","name":"","can_do_text_to_speech":true}
+        ]"#;
+        let m = parse_eleven_models(body);
+        assert_eq!(m.len(), 2);
+        assert_eq!(m[1].name, "eleven_flash_v2_5");
+        assert!(parse_eleven_models("not json").is_empty());
+        assert!(supports_audio_tags("eleven_v5"));
+        assert!(supports_audio_tags("eleven_v3"));
+        assert!(!supports_audio_tags("eleven_multilingual_v2"));
+        assert!(!supports_audio_tags("eleven_flash_v2_5"));
     }
 }

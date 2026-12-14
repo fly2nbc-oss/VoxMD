@@ -925,6 +925,12 @@ fn is_non_chat_model(id: &str) -> bool {
         || l.contains("rerank")
         || l.contains("image")
         || l.contains("video")
+        || l.contains("realtime")
+        || l.contains("audio")
+        || l.contains("transcribe")
+        || l.contains("dall-e")
+        || l.contains("sora")
+        || l.contains("guard")
 }
 
 #[cfg(test)]

@@ -203,8 +203,8 @@ export const de: Messages = {
   "settings.currentModel": "Aktuell: {model}",
   "settings.modelId": "Modell-ID",
   "settings.modelsLoading": "Modelle werden geladen…",
-  "settings.modelHintCatalog":
-    "Chat-Modelle dieses Anbieters. Zum Aktualisieren den Schlüssel prüfen.",
+  "settings.modelHintCatalog": "Die aktuellen Chat-Modelle des Anbieters, je Modell die neueste Version. Key prüfen aktualisiert die Liste.",
+  "settings.olderModels": "Auch ältere Versionen zeigen ({n})",
   "settings.modelHintFree": "Modell-ID in der Schreibweise des Anbieters.",
   "settings.summaryLanguage": "Sprache der Zusammenfassung",
   "settings.summaryLanguageHint":
