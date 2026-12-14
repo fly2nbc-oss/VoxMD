@@ -27,6 +27,7 @@ interface Props {
   onCancel: () => void;
   onToggleOutput: (key: OutputToggle) => void;
   onToggleDeleteSource: () => void;
+  onOpenSettings: () => void;
 }
 
 const OUTPUT_CHIPS: Array<{ key: OutputToggle; label: MessageKey }> = [
@@ -57,6 +58,7 @@ export function QueueHeader({
   onCancel,
   onToggleOutput,
   onToggleDeleteSource,
+  onOpenSettings,
 }: Props) {
   const { t, tn } = useT();
   const summaryRuns = summaryWouldRun(config);
@@ -190,6 +192,16 @@ export function QueueHeader({
           {t("toolbar.deleteAudioAfter")}
         </button>
       </div>
+      {config.includeSummary && !summaryRuns ? (
+        <div className={`notice-inline${outputInvalid ? " is-warn" : ""}`} role="status">
+          <span>
+            {outputInvalid ? t("page.summaryNeedsKeyOnly") : t("page.summaryNeedsKey")}
+          </span>
+          <button type="button" className="btn-secondary btn-sm" onClick={onOpenSettings}>
+            {t("toolbar.settings")}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

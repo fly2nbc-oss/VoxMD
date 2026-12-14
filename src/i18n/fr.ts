@@ -261,8 +261,6 @@ export const fr: Messages = {
   "msg.cancelRequested": "Annulation — l’étape en cours se termine…",
   "msg.stopBatchFirst": "Arrêtez le lot avant de dicter.",
   "msg.stopDictationBeforeFiles": "Arrêtez la dictée avant d’ajouter des fichiers.",
-  "msg.needKeyOrTranscript":
-    "Une clé API ou la transcription est nécessaire — sinon le Markdown serait vide.",
   "msg.needSummaryOrTranscript":
     "Activez au moins Résumé ou Transcription — sinon le Markdown serait vide.",
   "msg.clearCacheFailed": "Impossible de vider le cache : {error}",
@@ -429,4 +427,15 @@ export const fr: Messages = {
   "search.sttEngineHint": "Whisper sur cet ordinateur, ou transcription dans le cloud avec ElevenLabs ou xAI.",
   "nav.cloud": "Cloud",
   "msg.sttKeyMissing": "Saisissez la clé {provider} dans Paramètres ▸ Transcription, ou revenez à Whisper (local).",
+  "page.summaryNeedsKey": "Le résumé est activé mais sans clé API, il est ignoré. Saisissez une clé dans Paramètres ▸ Résumé.",
+  "page.summaryNeedsKeyOnly": "Seul le résumé est activé et il nécessite une clé API. Saisissez-en une dans les paramètres ou réactivez la transcription.",
+  "voice.stepsLabel": "Étapes",
+  "voice.stepText": "Texte",
+  "voice.stepDirections": "Mise en voix",
+  "voice.stepVoices": "Voix",
+  "voice.stepNarrate": "Narrer",
+  "voice.speakersAfter": "Les indications identifient les locuteurs. Vous choisissez ensuite une voix pour chacun à droite.",
+  "voice.voicesNeedKey": "Les voix se chargent dès qu’une clé {provider} est saisie dans Paramètres ▸ Narration.",
+  "voice.voicesNone": "Le fournisseur ne renvoie aucune voix pour cette clé.",
+  "voice.voicesHint": "Choisissez une voix par locuteur ; l’icône haut-parleur joue un extrait.",
 };

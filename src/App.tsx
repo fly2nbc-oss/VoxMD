@@ -541,15 +541,16 @@ export default function App() {
 
   const toggleOutput = (key: OutputToggle) => {
     const next = { ...config, [key]: !config[key] };
-    if (key === "includeSummary" || key === "includeTranscript") {
-      if (!summaryWouldRun(next) && !next.includeTranscript) {
-        setStatusMsg(
-          next.includeSummary
-            ? t("msg.needKeyOrTranscript")
-            : t("msg.needSummaryOrTranscript"),
-        );
-        return;
-      }
+    // At least one of the two must stay on. A summary that cannot run yet
+    // (no key) is allowed: the header then says so and Start stays off, which
+    // is clearer than a chip that silently refuses to switch.
+    if (
+      (key === "includeSummary" || key === "includeTranscript") &&
+      !next.includeSummary &&
+      !next.includeTranscript
+    ) {
+      setStatusMsg(t("msg.needSummaryOrTranscript"));
+      return;
     }
     void persist(next);
   };
@@ -725,6 +726,7 @@ export default function App() {
                   onStart={() => void start()}
                   onCancel={() => void cancelProcessing()}
                   onToggleOutput={toggleOutput}
+                  onOpenSettings={() => setSettingsOpen(true)}
                   onToggleDeleteSource={() =>
                     void persist((prev) => ({
                       ...prev,

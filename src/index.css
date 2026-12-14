@@ -2011,6 +2011,54 @@ select.input {
   color: var(--text);
 }
 
+.voice-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.voice-step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--control);
+  padding: 0 12px 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.voice-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.voice-step.is-done .voice-step-num {
+  background: var(--mode-voice-bg);
+  color: var(--mode-voice);
+}
+
+.voice-step.is-current {
+  border-color: var(--mode-voice);
+  color: var(--text);
+}
+
+.voice-step.is-current .voice-step-num {
+  background: var(--mode-voice-fill);
+  color: var(--on-fill);
+}
+
 .voice-empty {
   flex: 1;
   min-height: 0;

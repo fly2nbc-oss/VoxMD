@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
+  Check,
   CircleStop,
   FileText,
   FolderOpen,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { VoiceEvents } from "../hooks/useVoiceEvents";
+import type { MessageKey } from "../i18n";
 import { useT } from "../i18n/I18nProvider";
 import { toMsg } from "../lib/jobs";
 import { summaryWouldRun } from "../lib/llmProviders";
@@ -296,6 +298,16 @@ export function VoiceView({
     progress && progress.total > 0 ? Math.min(100, (progress.done / progress.total) * 100) : 0;
   const resultPath = events.result?.outputPath ?? script?.outputFile ?? null;
 
+  // Where the user stands: speakers and voices only exist once the directions
+  // are made, which is not obvious from the empty page alone.
+  const steps: Array<{ label: MessageKey; done: boolean }> = [
+    { label: "voice.stepText", done: !!doc },
+    { label: "voice.stepDirections", done: !!script },
+    { label: "voice.stepVoices", done: !!script && !missingVoice },
+    { label: "voice.stepNarrate", done: !!resultPath && !running },
+  ];
+  const currentStep = steps.findIndex((s) => !s.done);
+
   const voiceSelect = (value: string | null | undefined, onChange: (id: string) => void, label: string) => (
     <div className="voice-pick">
       <select
@@ -380,6 +392,21 @@ export function VoiceView({
         </div>
       </header>
 
+      <ol className="voice-steps" aria-label={t("voice.stepsLabel")}>
+        {steps.map((step, i) => (
+          <li
+            key={step.label}
+            className={`voice-step${step.done ? " is-done" : ""}${i === currentStep ? " is-current" : ""}`}
+            aria-current={i === currentStep ? "step" : undefined}
+          >
+            <span className="voice-step-num" aria-hidden>
+              {step.done ? <Check size={16} /> : i + 1}
+            </span>
+            <span>{t(step.label)}</span>
+          </li>
+        ))}
+      </ol>
+
       {!hasKey ? (
         <div className="notice-inline">
           <span>{t("voice.needKeyLong", { provider: providerLabel(config.ttsProvider) })}</span>
@@ -401,6 +428,7 @@ export function VoiceView({
         <section className="voice-card voice-start">
           <h2>{t("voice.directionsTitle")}</h2>
           <p>{t("voice.directionsIntro")}</p>
+          <p>{t("voice.speakersAfter")}</p>
           <div className="page-head-actions">
             <button
               type="button"
@@ -521,6 +549,15 @@ export function VoiceView({
           <aside className="voice-side">
             <section className="voice-card">
               <h2>{t("voice.voicesTitle")}</h2>
+              <p className="field-hint">
+                {!hasKey
+                  ? t("voice.voicesNeedKey", { provider: providerLabel(config.ttsProvider) })
+                  : voicesLoading
+                    ? t("common.loading")
+                    : voices.length === 0
+                      ? t("voice.voicesNone")
+                      : t("voice.voicesHint")}
+              </p>
               <div className="segmented" role="radiogroup" aria-label={t("voice.voicesTitle")}>
                 {(["perSpeaker", "single"] as const).map((m) => (
                   <button

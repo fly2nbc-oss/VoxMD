@@ -260,8 +260,6 @@ export const de: Messages = {
   "msg.cancelRequested": "Wird abgebrochen — der aktuelle Schritt läuft noch zu Ende…",
   "msg.stopBatchFirst": "Vor dem Diktat den Stapel beenden.",
   "msg.stopDictationBeforeFiles": "Vor dem Hinzufügen von Dateien das Diktat beenden.",
-  "msg.needKeyOrTranscript":
-    "API-Schlüssel oder Transkript nötig — sonst bliebe das Markdown leer.",
   "msg.needSummaryOrTranscript":
     "Mindestens Zusammenfassung oder Transkript aktivieren — sonst bliebe das Markdown leer.",
   "msg.clearCacheFailed": "Cache konnte nicht geleert werden: {error}",
@@ -428,4 +426,15 @@ export const de: Messages = {
   "search.sttEngineHint": "Whisper auf diesem Rechner oder Transkription in der Cloud mit ElevenLabs oder xAI.",
   "nav.cloud": "Cloud",
   "msg.sttKeyMissing": "Den Schlüssel für {provider} unter Einstellungen ▸ Transkription eintragen oder zurück zu Whisper (lokal) wechseln.",
+  "page.summaryNeedsKey": "Die Zusammenfassung ist an, aber ohne API-Schlüssel entfällt sie. Schlüssel unter Einstellungen ▸ Zusammenfassung eintragen.",
+  "page.summaryNeedsKeyOnly": "Nur die Zusammenfassung ist an, und sie braucht einen API-Schlüssel. In den Einstellungen eintragen oder das Transkript wieder einschalten.",
+  "voice.stepsLabel": "Schritte",
+  "voice.stepText": "Text",
+  "voice.stepDirections": "Regie",
+  "voice.stepVoices": "Stimmen",
+  "voice.stepNarrate": "Vertonen",
+  "voice.speakersAfter": "Die Regie erkennt die Sprecher. Danach wählst du rechts für jeden eine Stimme.",
+  "voice.voicesNeedKey": "Stimmen erscheinen, sobald unter Einstellungen ▸ Vertonen ein {provider}-Schlüssel eingetragen ist.",
+  "voice.voicesNone": "Der Anbieter liefert für diesen Schlüssel keine Stimmen.",
+  "voice.voicesHint": "Pro Sprecher eine Stimme wählen; das Lautsprecher-Symbol spielt eine Hörprobe.",
 };

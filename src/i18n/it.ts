@@ -260,8 +260,6 @@ export const it: Messages = {
   "msg.cancelRequested": "Annullamento — il passo in corso viene completato…",
   "msg.stopBatchFirst": "Ferma il lotto prima di dettare.",
   "msg.stopDictationBeforeFiles": "Ferma la dettatura prima di aggiungere file.",
-  "msg.needKeyOrTranscript":
-    "Serve una chiave API o la trascrizione — altrimenti il Markdown sarebbe vuoto.",
   "msg.needSummaryOrTranscript":
     "Attiva almeno Riepilogo o Trascrizione — altrimenti il Markdown sarebbe vuoto.",
   "msg.clearCacheFailed": "Impossibile svuotare la cache: {error}",
@@ -428,4 +426,15 @@ export const it: Messages = {
   "search.sttEngineHint": "Whisper su questo computer, oppure trascrizione nel cloud con ElevenLabs o xAI.",
   "nav.cloud": "Cloud",
   "msg.sttKeyMissing": "Inserisci la chiave {provider} in Impostazioni ▸ Trascrizione, oppure torna a Whisper (locale).",
+  "page.summaryNeedsKey": "Il riassunto è attivo ma senza chiave API viene saltato. Inserisci una chiave in Impostazioni ▸ Riassunto.",
+  "page.summaryNeedsKeyOnly": "È attivo solo il riassunto, che richiede una chiave API. Inseriscila nelle impostazioni o riattiva la trascrizione.",
+  "voice.stepsLabel": "Passaggi",
+  "voice.stepText": "Testo",
+  "voice.stepDirections": "Regia",
+  "voice.stepVoices": "Voci",
+  "voice.stepNarrate": "Narra",
+  "voice.speakersAfter": "La regia individua i parlanti. Poi a destra scegli una voce per ognuno.",
+  "voice.voicesNeedKey": "Le voci compaiono non appena inserisci una chiave {provider} in Impostazioni ▸ Narrazione.",
+  "voice.voicesNone": "Il fornitore non restituisce voci per questa chiave.",
+  "voice.voicesHint": "Scegli una voce per parlante; l’icona dell’altoparlante riproduce un esempio.",
 };

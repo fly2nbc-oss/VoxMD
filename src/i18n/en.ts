@@ -261,8 +261,6 @@ export const en = {
   "msg.cancelRequested": "Cancelling — finishing the current step…",
   "msg.stopBatchFirst": "Stop the batch before dictating.",
   "msg.stopDictationBeforeFiles": "Stop dictation before adding files.",
-  "msg.needKeyOrTranscript":
-    "Need an API key or Transcript — otherwise the Markdown would be empty.",
   "msg.needSummaryOrTranscript":
     "Enable at least Summary or Transcript — otherwise the Markdown would be empty.",
   "msg.clearCacheFailed": "Could not clear the cache: {error}",
@@ -429,6 +427,17 @@ export const en = {
   "search.sttEngineHint": "Whisper on this computer, or transcription in the cloud with ElevenLabs or xAI.",
   "nav.cloud": "Cloud",
   "msg.sttKeyMissing": "Enter the {provider} key under Settings ▸ Transcription, or switch back to Whisper (local).",
+  "page.summaryNeedsKey": "The summary is on but has no API key, so it is skipped. Enter a key in Settings ▸ Summary.",
+  "page.summaryNeedsKeyOnly": "Only the summary is on, and it needs an API key. Enter one in Settings, or switch the transcript back on.",
+  "voice.stepsLabel": "Steps",
+  "voice.stepText": "Text",
+  "voice.stepDirections": "Directions",
+  "voice.stepVoices": "Voices",
+  "voice.stepNarrate": "Narrate",
+  "voice.speakersAfter": "The directions find the speakers. Then you choose a voice for each of them on the right.",
+  "voice.voicesNeedKey": "Voices load once a {provider} key is set in Settings ▸ Narrate.",
+  "voice.voicesNone": "The provider returned no voices for this key.",
+  "voice.voicesHint": "Pick a voice per speaker; the speaker icon plays a sample.",
 } as const;
 
 export type MessageKey = keyof typeof en;
