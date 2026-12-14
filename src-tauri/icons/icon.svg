@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- VoxMD app icon, palette "Klar" (UI design system v2.1):
+       tile = text colour #14171C like the in-app logo, bars = the three mode colours
+       (dark values: transcribe #8DA2F7, dictation #FB9A6A, narrate #B794F6),
+       bubble = surface white with "MD" in accent #3E5BD8. -->
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="#14171C"/>
+  <g stroke-linecap="round" stroke-width="76" fill="none">
+    <line x1="214" y1="452" x2="214" y2="572" stroke="#8DA2F7"/>
+    <line x1="330" y1="362" x2="330" y2="662" stroke="#8DA2F7"/>
+    <line x1="446" y1="262" x2="446" y2="762" stroke="#FB9A6A"/>
+    <line x1="562" y1="362" x2="562" y2="662" stroke="#B794F6"/>
+    <line x1="678" y1="452" x2="678" y2="572" stroke="#B794F6"/>
+  </g>
+  <!-- speech bubble, overlapping the right bars; a dark outline separates it from them -->
+  <g transform="translate(540 196)">
+    <path d="M56 0 H300 a56 56 0 0 1 56 56 V188 a56 56 0 0 1 -56 56 H134 L78 304 L86 244 H56 a56 56 0 0 1 -56 -56 V56 a56 56 0 0 1 56 -56 Z"
+          fill="#FFFFFF" stroke="#14171C" stroke-width="28" stroke-linejoin="round"/>
+    <text x="178" y="160" text-anchor="middle" font-family="DejaVu Sans, Noto Sans, sans-serif"
+          font-weight="700" font-size="128" letter-spacing="-4" fill="#3E5BD8">MD</text>
+  </g>
+</svg>

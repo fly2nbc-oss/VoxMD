@@ -19,9 +19,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), version
 
 ### Security
 
+- **Dependencies updated, `cargo audit` and `npm audit` clean again.** `serde_json` 1.0.157 (stack overflow on deeply nested input, skipped `RawValue` validation, non-UTF-8 error text), `tokio` 1.54.2 (race in `time::Interval`), `url` 2.5.9 (stack overflow on nested `blob:` URLs), `cookie` 0.18.4 (repeated nonces after `fork`); yanked `serde`, `pin-project-lite` and `async-executor` releases replaced. On the npm side `cross-spawn` (critical) and `minimatch` (moderate), both only in the build and lint tooling. Remaining audit warnings are unmaintained or unsound crates pulled in by Tauri/GTK (`glib` 0.18, `chrono`, `paste`, `proc-macro-error`, `zvariant`), which have no fixed version to move to.
+
 - **API keys moved into the system keychain.** The summary, ElevenLabs and xAI keys are no longer written in plain text to `voxmd-settings.json` but kept in Windows Credential Manager or, on Linux, the Secret Service (GNOME Keyring, KWallet from 5.97, KeePassXC). Keys saved by an earlier version are moved there on the first start and only then removed from the file. Where there is no keychain (a Linux session without a Secret Service), the keys stay in the file as before; a line under each key field in *Settings* says which applies.
 
 ### Changed
+
+- **New app icon in the new colours.** The sound wave now carries the three mode colours (blue, orange, violet) on the same near-black tile as the logo in the sidebar, the speech bubble says *MD* in the accent blue, and the name is gone from the icon, where it was unreadable at taskbar size. The source is `src-tauri/icons/icon.svg`.
+
+- **Design follows UI design system v2.1.** VoxMD is its reference implementation: the "Klar" palette, mode colours and the new components are now written down there. Two contrast fixes came out of it — field borders in light mode (3.1:1 on the window background, was 2.9:1) and the primary button under the pointer in dark mode, which now gets darker instead of lighter (white text 6.2:1, was 4.3:1). Corner radii and font weights use only the system's values.
 
 - **New look: a sidebar with the three modes and a page per mode.** Each mode has its own colour (blue, orange, violet). The running files appear as cards above the queue — one per stage — instead of the bar across the top; the queue shows the podcast or file name with its source underneath. The output switches became labelled chips, Speakers among them.
 

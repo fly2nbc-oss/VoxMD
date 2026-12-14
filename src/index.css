@@ -1,5 +1,5 @@
 /* VoxMD – UI Design System v2.0 (light/dark). Tokens follow §11.2 of
-   ui_design_system_v2.0.md; the code uses only these semantic names. */
+   ui_design_system_v2.1.md; the code uses only these semantic names. */
 *,
 *::before,
 *::after {
@@ -24,7 +24,7 @@ select,
      scrollbars for the active theme. Without it they stayed light-on-dark. */
   color-scheme: light;
 
-  --font-ui: "Inter", "Segoe UI", "Noto Sans", "DejaVu Sans", sans-serif;
+  --font-ui: "Segoe UI", "Noto Sans", "DejaVu Sans", sans-serif;
   --font-mono: "Consolas", "DejaVu Sans Mono", monospace;
 
   --space-1: 4px;
@@ -38,11 +38,11 @@ select,
   --radius-md: 6px;
   --radius-lg: 8px;
   --radius-xl: 12px;
-  --radius-card: 14px;
   --radius-pill: 999px;
 
   --control: 32px;
   --compact: 24px;
+  --control-lg: 40px;
 
   --motion-fast: 100ms;
   --motion-normal: 200ms;
@@ -57,8 +57,7 @@ select,
   --hover: #f1f3f6;
   --surface-pressed: #e8ebf0;
   --line: #e3e6eb;
-  --line-soft: #eef0f3;
-  --line-strong: #8a93a1;
+  --line-strong: #848d9b;
   --text: #14171c;
   --text-muted: #5b6472;
   --text-disabled: #a3aab5;
@@ -85,6 +84,8 @@ select,
   --mode-voice-strong: #6d28d9;
   --mode-voice-bg: #f1eafe;
   --mode-voice-fill: #6d28d9;
+  --mode-queue-fill: #3e5bd8;
+  --mode-dictation-fill: #c2410c;
   --on-fill: #ffffff;
   --scrim: rgba(20, 23, 28, 0.45);
   --scrim-light: rgba(20, 23, 28, 0.15);
@@ -104,7 +105,6 @@ select,
   --hover: #232830;
   --surface-pressed: #2b3038;
   --line: #2e333b;
-  --line-soft: #252a31;
   --line-strong: #6b7480;
   --text: #e8eaed;
   --text-muted: #9aa3af;
@@ -114,7 +114,7 @@ select,
   --accent-subtle: #1f2747;
   --highlight: #1a2138;
   --accent-fill: #4560d9;
-  --accent-fill-hover: #5470e6;
+  --accent-fill-hover: #3d56c8;
   --danger-fill: #c94a3f;
   --danger-fill-hover: #b4433a;
   --ok: #6ee7b7;
@@ -131,6 +131,8 @@ select,
   --mode-voice-strong: #c9aefa;
   --mode-voice-bg: #2a1d45;
   --mode-voice-fill: #6d28d9;
+  --mode-queue-fill: #4560d9;
+  --mode-dictation-fill: #c2410c;
   --on-fill: #ffffff;
   --scrim: rgba(0, 0, 0, 0.65);
   --scrim-light: rgba(0, 0, 0, 0.3);
@@ -279,9 +281,9 @@ input[type="radio"] {
 }
 
 .btn-lg {
-  min-height: 40px;
+  min-height: var(--control-lg);
   padding: 0 var(--space-4);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   font-size: 13px;
   display: inline-flex;
   align-items: center;
@@ -311,7 +313,7 @@ input[type="radio"] {
 .mode-nav-logo {
   width: 32px;
   height: 32px;
-  border-radius: 9px;
+  border-radius: var(--radius-lg);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -321,7 +323,7 @@ input[type="radio"] {
 
 .mode-nav-name {
   font-size: 16px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 
@@ -340,11 +342,11 @@ input[type="radio"] {
   gap: var(--space-3);
   min-height: 44px;
   padding: 0 8px;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: transparent;
   color: var(--text);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   text-align: left;
 }
 
@@ -361,7 +363,7 @@ input[type="radio"] {
   width: 28px;
   height: 28px;
   flex-shrink: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -384,12 +386,12 @@ input[type="radio"] {
 
 .mode-queue.is-active .mode-nav-tile {
   color: var(--on-fill);
-  background: var(--accent-fill);
+  background: var(--mode-queue-fill);
 }
 
 .mode-dictation.is-active .mode-nav-tile {
   color: var(--on-fill);
-  background: var(--danger-fill);
+  background: var(--mode-dictation-fill);
 }
 
 .mode-voice.is-active .mode-nav-tile {
@@ -498,8 +500,8 @@ input[type="radio"] {
 
 .page-head-text h1 {
   margin: 0;
-  font-size: 24px;
-  font-weight: 700;
+  font-size: 22px;
+  font-weight: 600;
   letter-spacing: -0.02em;
 }
 
@@ -547,7 +549,7 @@ input[type="radio"] {
   background: var(--surface);
   color: var(--text-muted);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .chip:hover:not(:disabled) {
@@ -583,7 +585,7 @@ input[type="radio"] {
   gap: var(--space-2);
   min-width: 0;
   padding: 14px 16px;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-xl);
   border: 1px solid var(--line);
   background: var(--surface);
 }
@@ -688,7 +690,7 @@ input[type="radio"] {
   background: var(--surface);
   border: 1px solid var(--line);
   border-bottom: none;
-  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   overflow: hidden;
 }
 
@@ -712,14 +714,14 @@ input[type="radio"] {
   height: 40px;
   padding: 0 10px;
   background: var(--surface);
-  border-bottom: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line);
   color: var(--text-muted);
 }
 
 .table td {
   height: 52px;
   padding: 6px 10px;
-  border-bottom: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line);
   font-size: 13px;
   vertical-align: middle;
 }
@@ -732,7 +734,7 @@ input[type="radio"] {
 .queue-kind {
   width: 32px;
   height: 32px;
-  border-radius: 9px;
+  border-radius: var(--radius-lg);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -749,7 +751,7 @@ input[type="radio"] {
 }
 
 .queue-title {
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .queue-meta {
@@ -768,7 +770,7 @@ input[type="radio"] {
   gap: var(--space-2);
   margin-bottom: var(--space-6);
   border: 2px dashed var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-xl);
   color: var(--text-muted);
   text-align: center;
   padding: var(--space-6);
@@ -1230,7 +1232,7 @@ select.input {
 .is-found {
   outline: 2px solid var(--accent-strong);
   outline-offset: 7px;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
 }
 
 .settings-block {
@@ -2027,7 +2029,7 @@ select.input {
   height: var(--control);
   padding: 0 12px 0 4px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--text-muted);
   font-size: 13px;
 }
@@ -2038,7 +2040,7 @@ select.input {
   justify-content: center;
   width: 24px;
   height: 24px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface-muted);
   font-size: 12px;
   font-weight: 600;
@@ -2068,7 +2070,7 @@ select.input {
   justify-content: center;
   gap: var(--space-2);
   border: 2px dashed var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-xl);
   background: transparent;
   color: var(--text-muted);
   font-size: 13px;
@@ -2087,7 +2089,7 @@ select.input {
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-4);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-xl);
   border: 1px solid var(--line);
   background: var(--surface);
   min-width: 0;
@@ -2132,7 +2134,7 @@ select.input {
   flex-wrap: wrap;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line);
 }
 
 .voice-spacer {
@@ -2153,7 +2155,7 @@ select.input {
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line);
 }
 
 .voice-segment-meta {
@@ -2217,7 +2219,7 @@ select.input {
 
 .voice-cost {
   font-size: 22px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 
