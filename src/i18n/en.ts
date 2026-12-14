@@ -71,8 +71,12 @@ export const en = {
   "stage.diarize": "Speakers",
   "stage.llm": "LLM",
   "stage.queued": "Wait",
+  "stage.downloaded": "Downloaded",
+  "stage.transcribed": "Transcribed",
 
   "details.queued": "Waiting in queue…",
+  "details.downloaded": "Downloaded, waiting for transcription…",
+  "details.transcribed": "Transcribed, waiting for the summary…",
   "details.download": "Downloading episode…",
   "details.downloadPct": "Downloading episode… {pct}%",
   "details.whisper": "Transcribing…",

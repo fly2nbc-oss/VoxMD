@@ -29,6 +29,10 @@ export function badgeForStage(stage: string, t: Translate): { className: string;
       return { className: "badge-active", label: t("stage.llm") };
     case "queued":
       return { className: "badge-neutral", label: t("stage.queued") };
+    case "downloaded":
+      return { className: "badge-neutral", label: t("stage.downloaded") };
+    case "transcribed":
+      return { className: "badge-neutral", label: t("stage.transcribed") };
     default:
       return { className: "badge-neutral", label: stage };
   }
@@ -42,6 +46,10 @@ export function detailsForRow(row: JobRow, t: Translate): string {
   switch (row.stage) {
     case "queued":
       return t("details.queued");
+    case "downloaded":
+      return t("details.downloaded");
+    case "transcribed":
+      return t("details.transcribed");
     case "download":
       return row.downloadPct != null && row.downloadPct > 0
         ? t("details.downloadPct", { pct: row.downloadPct })
@@ -86,6 +94,12 @@ export const TERMINAL_STAGES = new Set(["done", "error", "skipped"]);
 /** Stages where the backend is actually working on the entry right now. */
 export const ACTIVE_STAGES = ["download", "whisper", "diarize", "llm"] as const;
 const ACTIVE = new Set<string>(ACTIVE_STAGES);
+/**
+ * Between two stages: the file is done with one and waits for the next, which
+ * is busy with another file. In progress for the counts, but not a card.
+ */
+export const HANDOFF_STAGES = ["downloaded", "transcribed"] as const;
+const HANDOFF = new Set<string>(HANDOFF_STAGES);
 
 export interface QueueCounts {
   waiting: number;
@@ -107,7 +121,7 @@ export function queueCounts(items: QueueItem[], jobs: Record<string, JobRow>): Q
     const stage = jobs[item.id]?.stage ?? "queued";
     if (stage === "done") counts.done += 1;
     else if (stage === "error") counts.failed += 1;
-    else if (ACTIVE.has(stage)) counts.running += 1;
+    else if (ACTIVE.has(stage) || HANDOFF.has(stage)) counts.running += 1;
     // `skipped` counts as neither: it was not processed and did not fail.
     else if (stage !== "skipped") counts.waiting += 1;
   }
@@ -117,9 +131,10 @@ export function queueCounts(items: QueueItem[], jobs: Record<string, JobRow>): Q
 /**
  * The entries the backend is working on, in queue order.
  *
- * There can be two: the pipeline runs Whisper and the LLM concurrently through
- * a channel of capacity one, so while file *n* is being summarised, file *n+1*
- * is already being transcribed. A single "current job" would be wrong.
+ * There can be three: download, Whisper and the summary each work on one file
+ * and take the next as soon as they are free, so while file *n* is being
+ * summarised, *n+1* is transcribed and *n+2* downloaded. A single "current
+ * job" would be wrong.
  */
 export function activeJobs(items: QueueItem[], jobs: Record<string, JobRow>): JobRow[] {
   return items

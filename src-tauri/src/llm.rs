@@ -147,8 +147,7 @@ fn is_empty_response(err: &str) -> bool {
 fn retry_budget(first: u32) -> u32 {
     first
         .saturating_mul(4)
-        .max(SUMMARY_MAX_TOKENS)
-        .min(REWRITE_MAX_TOKENS)
+        .clamp(SUMMARY_MAX_TOKENS, REWRITE_MAX_TOKENS)
 }
 
 /// The error text for an empty completion; names the finish reason so a log or

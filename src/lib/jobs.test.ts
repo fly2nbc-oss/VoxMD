@@ -162,6 +162,11 @@ describe("queueCounts", () => {
     expect(c).toEqual({ waiting: 2, running: 2, done: 1, failed: 1, total: 6 });
   });
 
+  it("counts a file waiting between two stages as running", () => {
+    const c = queueCounts(items, jobs({ a: "downloaded", b: "transcribed", c: "download" }));
+    expect(c).toEqual({ waiting: 3, running: 3, done: 0, failed: 0, total: 6 });
+  });
+
   it("counts a skipped entry as neither done nor failed", () => {
     const c = queueCounts([item("a")], jobs({ a: "skipped" }));
     expect(c).toEqual({ waiting: 0, running: 0, done: 0, failed: 0, total: 1 });

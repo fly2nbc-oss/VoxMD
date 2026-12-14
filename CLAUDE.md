@@ -31,18 +31,21 @@ CI (`.github/workflows/ci.yml`) runs a Linux lint/test gate (eslint, Vitest, tsc
 
 ## Architecture
 
-### The bounded two-stage pipeline (the core design)
+### The bounded three-stage pipeline (the core design)
 
-`pipeline.rs::run_batch` is the heart of the app. It runs **two concurrent tasks** connected by an mpsc channel of **capacity 1**:
+`pipeline.rs::run_batch` is the heart of the app. It runs **three concurrent stages**, each working on one file and taking the next as soon as it is free, connected by two mpsc channels of **capacity 1**:
 
-- **Whisper task** (`spawn_blocking`): owns a single `WhisperContext`, pops items from a process-wide `PENDING` deque. For podcast items it downloads the episode into the chosen **output folder** (`podcast::download_to_file_blocking` → `meta::get_audio_path_for_episode`, same stem as the `.md`, stage `download`), then transcribes and sends each `TranscribedJob` into the channel. If the audio file already exists, download is skipped. Audio is decoded once (`decode_file_to_mono_16k`) and reused for optional diarization (stage `diarize`). The loop stays alive while the LLM still has a job so `append_to_batch` is not lost.
+- **Download stage** (`download_stage`, `spawn_blocking`): the only stage that touches the process-wide `PENDING` deque. Resolves each item (`prepare_work_item`), skips existing `.md`, and for podcast items downloads the episode into the chosen **output folder** (`podcast::download_to_file_blocking` → `meta::get_audio_path_for_episode`, same stem as the `.md`, stage `download`; skipped if the audio already exists). Hands a `ReadyJob` to Whisper; a downloaded episode waiting for Whisper shows stage `downloaded`. Stays alive while any job is in flight downstream so `append_to_batch` is not lost.
+- **Whisper stage** (`whisper_stage`, `spawn_blocking`): owns the single `WhisperContext`. Decodes once (`decode_file_to_mono_16k`), transcribes, optionally diarizes (stage `diarize`) and sends a `TranscribedJob` on; waiting for the summary shows stage `transcribed`.
 - **LLM task** (`tokio::spawn`): receives jobs, optionally runs the summary call, assembles the `.md` (meta block / summary / transcript per config toggles), writes it, and optionally deletes **audio only** (`local_audio`) if `delete_source_after_success` is set — **never** the Markdown.
 
-Channel capacity 1 is the invariant: **at most one Whisper job and one LLM job in flight at once**. While the LLM works on file *n*, Whisper may transcribe file *n+1* — never more. Don't widen the channel without understanding this contract (single `WhisperContext`, memory, and ordering all depend on it). `total` on `overall` progress is reread from `BATCH_TOTAL` because the deque can grow.
+The invariant: **at most one download, one Whisper job and one LLM job in progress at once**; the stages do not wait for each other. While the LLM works on file *n*, Whisper transcribes *n+1* and the download stage fetches *n+2* (plus at most one finished job parked in each channel). Don't widen a channel without understanding this contract (single `WhisperContext`, memory, disk use and ordering all depend on it). `total` on `overall` progress is reread from `BATCH_TOTAL` because the deque can grow.
+
+`JOBS_IN_FLIGHT` counts jobs between the download stage's hand-off and their settlement; it is an `InFlight` guard carried *inside* `ReadyJob` / `TranscribedJob`, so whichever stage drops a job (error, cancel, written file) decrements it. On a cancel every stage keeps draining its input and reports each job it receives as cancelled, so nothing is left without a terminal event.
 
 Concurrency control uses two global atomics: `PROCESSING` (guards against double-start via `compare_exchange`) and `CANCEL_REQUESTED` (cooperative cancel, checked at task boundaries — there is **no hard mid-inference or mid-download cancellation**). Dictation (`DICTATING`) and a batch are mutually exclusive: each side claims **its own** flag first and then checks the other's, so the loser backs out (`pipeline::release_batch`) instead of both starting. Both batch flags are reset on completion. `keepawake` holds an idle-inhibit lock while `prevent_sleep` is set.
 
-The pending queue is `Mutex<Pending { queue, closed }>`, not a bare deque. The Whisper loop may only exit through `try_finish_pending`, which sets `closed` under the same lock `append_to_batch` takes — otherwise an append acknowledged in that gap is discarded by `ProcessingGuard` without being processed.
+The pending queue is `Mutex<Pending { queue, closed }>`, not a bare deque. The download stage may only exit through `try_finish_pending`, which sets `closed` under the same lock `append_to_batch` takes — otherwise an append acknowledged in that gap is discarded by `ProcessingGuard` without being processed.
 
 ### Queue items: local files vs. podcast episodes
 
@@ -77,7 +80,7 @@ UI layout (not all in the settings drawer):
 
 - Toolbar: Queue/Dictation mode; Files, Podcast, Remove, Start; Markdown toggles (meta/summary/transcript); delete-audio trash toggle; Settings.
 - Queue view, top to bottom: `ErrorPanel` (failures, untruncated), `ActiveJobs`, `QueueTable`, `StatusBar`.
-- **`ActiveJobs` shows up to TWO entries, and that is the pipeline's contract, not a display choice** — the mpsc channel of capacity 1 lets Whisper run one file ahead of the summary. Anything that renders "the current job" as one entry is wrong. Only `download` and `whisper` carry a percentage (`jobPercent`); `diarize` and `llm` get an indeterminate marker rather than a fabricated bar.
+- **`ActiveJobs` shows up to THREE entries, and that is the pipeline's contract, not a display choice** — download, Whisper and the summary each work on their own file. Rows in `downloaded` / `transcribed` (between two stages) count as running but get no card. Anything that renders "the current job" as one entry is wrong. Only `download` and `whisper` carry a percentage (`jobPercent`); `diarize` and `llm` get an indeterminate marker rather than a fabricated bar.
 - `QueueTable` has no Details column: for a waiting row it repeated the badge ("Wait" / "Waiting in queue…"), and for an active one the band now says it. Names are one ellipsised line (`.queue-name` needs `max-width: 0` for `text-overflow` to apply in a table cell) — wrapped podcast titles used to halve how many rows fit.
 - The footer counts in words via `queueCounts` ("99 in der Warteschlange · 1 fertig"). It used to read "Overall: 0 / 1 done (MD)", which counted only the running batch and so contradicted a queue holding ninety-nine.
 - Settings is a **wide drawer with a search rail** (`min(1024px, 100%)`). Rail order is Appearance / Transcription / Summary / Dictation, then **About** below a divider — the About dialog was folded in, there is no separate About surface or toolbar button. `.settings-body` is `overflow: hidden` on purpose, so a field that no longer fits shows up immediately instead of silently reintroducing a scroll; `.settings-panel` keeps `auto` as the safety valve for very short windows.
@@ -97,7 +100,7 @@ UI layout (not all in the settings drawer):
 | Module | Responsibility |
 |---|---|
 | `lib.rs` | Tauri command handlers + app builder. `main.rs` just calls `run()`. |
-| `pipeline.rs` | The two-stage pipeline, live pending deque, progress events, cancellation, `.md` assembly, optional audio deletion, prevent-sleep guard. |
+| `pipeline.rs` | The three-stage pipeline (download / Whisper / summary), live pending deque, progress events, cancellation, `.md` assembly, optional audio deletion, prevent-sleep guard. |
 | `llm.rs` | Summary / improve / translate prompts, `list_llm_models` / `verify_api_key`, Whisper segment → labeled transcript text. |
 | `diarize.rs` | pyannote ONNX segmentation + CAM++ embeddings; own agglomerative clustering (not EmbeddingManager). Isolated so an engine swap is one file. |
 | `onnx_runtime.rs` | Fetches and verifies the ONNX Runtime shared library `ort` dlopens, into the diarization cache. |

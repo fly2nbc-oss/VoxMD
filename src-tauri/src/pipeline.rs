@@ -23,7 +23,9 @@ pub struct JobProgressPayload {
     /// Queue item id (local path or episode URL) — the frontend list key.
     pub path: String,
     pub display_name: String,
-    /// queued, download, whisper, diarize, llm, done, skipped, error
+    /// queued, download, downloaded, whisper, diarize, transcribed, llm, done,
+    /// skipped, error. `downloaded` and `transcribed` mean "waiting for the next
+    /// stage", which is busy with another file.
     pub stage: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub whisper_pct: Option<i32>,
@@ -51,7 +53,7 @@ pub struct OverallProgress {
 
 /// Live work queue plus the flag that closes it.
 ///
-/// Both live under one lock because the Whisper loop's "queue is empty, I am
+/// Both live under one lock because the download stage's "queue is empty, I am
 /// done" decision and `append_to_batch` must not interleave: otherwise an
 /// append is acknowledged, the loop exits, and `ProcessingGuard` discards the
 /// item that was just accepted.
@@ -67,8 +69,8 @@ static PENDING: Mutex<Pending> = Mutex::new(Pending {
     closed: true,
 });
 static BATCH_TOTAL: AtomicUsize = AtomicUsize::new(0);
-/// Whisper jobs that have been sent to the LLM stage but not yet settled.
-/// The Whisper loop waits on this so `append_to_batch` still works while the
+/// Jobs handed on by the download stage but not yet settled.
+/// The download stage waits on this so `append_to_batch` still works while the
 /// last file is being summarized.
 static JOBS_IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
 
@@ -158,7 +160,7 @@ fn drain_pending() -> Vec<QueueItem> {
 }
 
 /// Closes the queue iff it is still empty and nothing is in flight, under the
-/// same lock `append_to_batch` takes. `true` means the Whisper loop may exit.
+/// same lock `append_to_batch` takes. `true` means the download stage may exit.
 fn try_finish_pending() -> bool {
     let mut pending = pending_lock();
     if pending.queue.is_empty() && JOBS_IN_FLIGHT.load(Ordering::SeqCst) == 0 {
@@ -212,7 +214,7 @@ fn payload(id: &str, display_name: &str, stage: &str) -> JobProgressPayload {
     }
 }
 
-/// Idle poll interval for the Whisper loop while it waits for more work.
+/// Idle poll interval for the download stage while it waits for more work.
 const IDLE_POLL: std::time::Duration = std::time::Duration::from_millis(80);
 
 fn whisper_threads() -> usize {
@@ -382,17 +384,38 @@ fn assemble_markdown(
     content
 }
 
-pub struct TranscribedJob {
-    work: WorkItem,
-    raw_text: String,
+/// One job between "picked off the queue" and "settled". Counted in
+/// `JOBS_IN_FLIGHT` from the moment the download stage hands it on until the
+/// value is dropped — whichever stage settles it (error, cancel, written file).
+/// The download stage may only finish while this count is zero, so an
+/// `append_to_batch` during the last summary is never lost.
+struct InFlight;
+
+impl InFlight {
+    fn new() -> Self {
+        JOBS_IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
+        InFlight
+    }
 }
 
-struct LlmJobGuard;
-
-impl Drop for LlmJobGuard {
+impl Drop for InFlight {
     fn drop(&mut self) {
         JOBS_IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
     }
+}
+
+/// Download stage → Whisper stage: the audio is on disk.
+struct ReadyJob {
+    work: WorkItem,
+    audio_path: PathBuf,
+    _inflight: InFlight,
+}
+
+/// Whisper stage → summary stage: the transcript is done.
+pub struct TranscribedJob {
+    work: WorkItem,
+    raw_text: String,
+    _inflight: InFlight,
 }
 
 async fn llm_stage(
@@ -401,7 +424,6 @@ async fn llm_stage(
     job: TranscribedJob,
     done_counter: Arc<AtomicUsize>,
 ) {
-    let _inflight = LlmJobGuard;
     let id = job.work.item.id.clone();
     let display_name = job.work.item.display_name.clone();
 
@@ -606,8 +628,9 @@ async fn wait_until_cancelled() {
     }
 }
 
-/// Pipeline: Whisper (file N+1) and LLM (file N) run in parallel,
-/// but never more than one of each. Channel capacity=1 enforces this.
+/// Pipeline: download (file N+2), Whisper (file N+1) and LLM (file N) run in
+/// parallel, but never more than one of each. Channels of capacity 1 bound
+/// how far a stage can run ahead.
 ///
 /// The caller must already hold the processing slot via [`begin_batch`].
 /// Exactly one `batch_complete` is emitted on every exit path — the frontend
@@ -707,279 +730,333 @@ async fn run_batch_inner(app: &AppHandle, cfg: AppConfig) -> (usize, Result<(), 
 
     let done_counter = Arc::new(AtomicUsize::new(0));
 
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<TranscribedJob>(1);
+    // Three stages, each working on exactly one file at a time and each taking
+    // the next job as soon as it is free: download (N+2) → Whisper (N+1) →
+    // summary (N). Channels of capacity 1 bound how far one stage can run ahead.
+    let (ready_tx, ready_rx) = tokio::sync::mpsc::channel::<ReadyJob>(1);
+    let (done_tx, mut done_rx) = tokio::sync::mpsc::channel::<TranscribedJob>(1);
+
+    let app_d = app.clone();
+    let done_d = done_counter.clone();
+    let download_task =
+        tokio::task::spawn_blocking(move || download_stage(&app_d, ready_tx, &done_d));
 
     let app_w = app.clone();
     let cfg_w = cfg.clone();
     let done_w = done_counter.clone();
-    let whisper_task = tokio::task::spawn_blocking(move || -> Result<(), String> {
-        let want_gpu = cfg_w.use_gpu;
-        let gpu_ok = crate::vulkan_runtime::gpu_usable();
-        if want_gpu && !gpu_ok {
-            // Settings badge only shows this when the drawer is open; surface it
-            // once at batch start so a "Use GPU" run is not silently on CPU.
-            let mut p = payload("", "", "queued");
-            p.message = Some(
-                "GPU requested but Vulkan loader unavailable — running Whisper on CPU.".to_string(),
-            );
-            emit_job(&app_w, p);
-        }
-        let ctx_params = WhisperContextParameters {
-            use_gpu: gpu_ok && want_gpu,
-            ..Default::default()
-        };
-
-        let model_path_str = model_path
-            .to_str()
-            .ok_or_else(|| "Whisper model path contains non-UTF-8 characters".to_string())?;
-        let ctx = WhisperContext::new_with_params(model_path_str, ctx_params)
-            .map_err(|e| format!("Whisper init: {e}"))?;
-
-        loop {
-            if cancel_requested() {
-                emit_skipped_remaining(&app_w, &done_w);
-                break;
-            }
-
-            let Some(item) = pop_pending() else {
-                if cancel_requested() {
-                    emit_skipped_remaining(&app_w, &done_w);
-                    break;
-                }
-                // Stay alive while the LLM still has a job, so files added via
-                // `append_to_batch` are not dropped after Whisper raced ahead.
-                // The recheck after the sleep runs under the queue lock, so an
-                // append that was acknowledged can never be dropped here.
-                std::thread::sleep(IDLE_POLL);
-                if !cancel_requested() && try_finish_pending() {
-                    break;
-                }
-                continue;
-            };
-
-            let wi = match prepare_work_item(&item) {
-                Ok(w) => w,
-                Err(e) => {
-                    let mut p = payload(&item.id, &item.display_name, "error");
-                    p.message = Some(e);
-                    emit_job(&app_w, p);
-                    continue;
-                }
-            };
-            if wi.md_path.exists() {
-                let mut p = payload(&wi.item.id, &wi.item.display_name, "skipped");
-                p.message = Some(format!("Skipped (exists): {}", wi.md_path.display()));
-                p.output_path = Some(wi.md_path.display().to_string());
-                emit_job(&app_w, p);
-                continue;
-            }
-
-            BATCH_TOTAL.fetch_add(1, Ordering::SeqCst);
-
-            let id = wi.item.id.clone();
-            let display_name = wi.item.display_name.clone();
-
-            // Podcast episodes: download into the chosen output folder (same stem as the .md).
-            let audio_path: PathBuf = if wi.item.is_podcast() {
-                if wi.local_audio.exists() {
-                    wi.local_audio.clone()
-                } else {
-                    let mut p = payload(&id, &display_name, "download");
-                    p.download_pct = Some(0);
-                    p.overall = Some(overall_snapshot(&done_w));
-                    emit_job(&app_w, p);
-
-                    let app_p = app_w.clone();
-                    let id_p = id.clone();
-                    let disp_p = display_name.clone();
-                    let last_pct = AtomicI32::new(-1);
-                    let dest = wi.local_audio.clone();
-                    let dl = podcast::download_to_file_blocking(
-                        &wi.item.source,
-                        &dest,
-                        move |dl, total_b| {
-                            // No Content-Length means no meaningful percentage.
-                            let Some(pct) = (dl * 100).checked_div(total_b) else {
-                                return;
-                            };
-                            let pct = pct as i32;
-                            if last_pct.swap(pct, Ordering::Relaxed) == pct {
-                                return;
-                            }
-                            let mut p = payload(&id_p, &disp_p, "download");
-                            p.download_pct = Some(pct);
-                            emit_job(&app_p, p);
-                        },
-                    );
-                    match dl {
-                        Ok(()) => dest,
-                        Err(e) => {
-                            // A cancel mid-download surfaces here; report the whole
-                            // remaining tail as cancelled rather than as one error.
-                            if cancel_requested() {
-                                emit_cancelled(&app_w, &id, &display_name, &done_w);
-                                break;
-                            }
-                            emit_error(&app_w, &id, &display_name, e, &done_w);
-                            continue;
-                        }
-                    }
-                }
-            } else {
-                wi.local_audio.clone()
-            };
-
-            if cancel_requested() {
-                emit_cancelled(&app_w, &id, &display_name, &done_w);
-                break;
-            }
-
-            let mut p = payload(&id, &display_name, "whisper");
-            p.whisper_pct = Some(0);
-            p.overall = Some(overall_snapshot(&done_w));
-            emit_job(&app_w, p);
-
-            // Whisper reports whole percent; dedupe so one event per percent reaches the UI.
-            let on_progress = {
-                let app_pg = app_w.clone();
-                let id_pg = id.clone();
-                let disp_pg = display_name.clone();
-                let mut last = 0i32;
-                move |pct: i32| {
-                    if pct == last {
-                        return;
-                    }
-                    last = pct;
-                    let mut p = payload(&id_pg, &disp_pg, "whisper");
-                    p.whisper_pct = Some(pct);
-                    emit_job(&app_pg, p);
-                }
-            };
-
-            let samples = match decode_file_to_mono_16k(&audio_path, cancel_requested) {
-                Ok(s) => s,
-                Err(e) => {
-                    if cancel_requested() || e == "Cancelled." {
-                        emit_cancelled(&app_w, &id, &display_name, &done_w);
-                        break;
-                    }
-                    emit_error(&app_w, &id, &display_name, e, &done_w);
-                    continue;
-                }
-            };
-
-            let lines = match transcribe_samples(&ctx, &samples, &cfg_w, on_progress) {
-                Ok(t) => t,
-                Err(e) => {
-                    if cancel_requested() || e == "Cancelled." {
-                        emit_cancelled(&app_w, &id, &display_name, &done_w);
-                        break;
-                    }
-                    emit_error(&app_w, &id, &display_name, e, &done_w);
-                    continue;
-                }
-            };
-
-            if lines.is_empty() {
-                emit_error(
-                    &app_w,
-                    &id,
-                    &display_name,
-                    "No speech detected.".to_string(),
-                    &done_w,
-                );
-                continue;
-            }
-
-            let mut raw = llm::format_transcript(&lines, &[]);
-            if cfg_w.diarization_enabled {
-                let mut p = payload(&id, &display_name, "diarize");
-                p.message = Some("Separating speakers…".to_string());
-                emit_job(&app_w, p);
-                match diarize::label_transcript(
-                    &samples,
-                    &lines,
-                    cfg_w.speaker_count(),
-                    cancel_requested,
-                ) {
-                    Ok(labeled) => raw = labeled,
-                    Err(e) if cancel_requested() || e == "Cancelled." => {
-                        emit_cancelled(&app_w, &id, &display_name, &done_w);
-                        break;
-                    }
-                    Err(e) => {
-                        // Keep the unlabeled transcript rather than failing the file.
-                        let mut p = payload(&id, &display_name, "diarize");
-                        p.message = Some(format!("Speaker labels skipped: {e}"));
-                        emit_job(&app_w, p);
-                    }
-                }
-            }
-
-            if cancel_requested() {
-                emit_cancelled(&app_w, &id, &display_name, &done_w);
-                break;
-            }
-
-            JOBS_IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
-            let mut job = TranscribedJob {
-                work: wi,
-                raw_text: raw,
-            };
-            let mut queued = false;
-            loop {
-                if cancel_requested() {
-                    JOBS_IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
-                    emit_cancelled(&app_w, &id, &display_name, &done_w);
-                    break;
-                }
-                match tx.try_send(job) {
-                    Ok(()) => {
-                        queued = true;
-                        break;
-                    }
-                    Err(tokio::sync::mpsc::error::TrySendError::Full(back)) => {
-                        job = back;
-                        std::thread::sleep(std::time::Duration::from_millis(40));
-                    }
-                    Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
-                        JOBS_IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
-                        break;
-                    }
-                }
-            }
-            if !queued {
-                break;
-            }
-        }
-        drop(tx);
-        Ok(())
+    let whisper_task = tokio::task::spawn_blocking(move || {
+        whisper_stage(&app_w, &cfg_w, &model_path, ready_rx, done_tx, &done_w)
     });
 
     let app_l = app.clone();
     let cfg_l = cfg;
     let done_llm = done_counter.clone();
     let llm_task = tokio::spawn(async move {
-        while let Some(job) = rx.recv().await {
+        while let Some(job) = done_rx.recv().await {
             llm_stage(app_l.clone(), cfg_l.clone(), job, done_llm.clone()).await;
         }
     });
 
-    // Always await the LLM task, including on the error paths below: detaching it
-    // let `job_progress` events arrive after `batch_complete` and revive rows the
-    // frontend had already settled. The sender is dropped either way, so the
-    // receive loop terminates on its own.
+    // Always await every stage, including on the error paths below: detaching
+    // one let `job_progress` events arrive after `batch_complete` and revive rows
+    // the frontend had already settled. Each stage ends once its input closes.
+    let dl_res = download_task.await;
     let wh_res = whisper_task.await;
     let _ = llm_task.await;
     let total = BATCH_TOTAL.load(Ordering::SeqCst);
 
-    match wh_res {
-        // Panic inside the blocking task. This used to bail out with `?`, leaving
+    match (dl_res, wh_res) {
+        // Panic inside a blocking task. This used to bail out with `?`, leaving
         // PROCESSING set forever; the guard in `run_batch` now covers it regardless.
-        Err(e) => (total, Err(format!("Transcription task failed: {e}"))),
-        Ok(Err(e)) => (total, Err(e)),
-        Ok(Ok(())) => (total, Ok(())),
+        (Err(e), _) => (total, Err(format!("Download task failed: {e}"))),
+        (_, Err(e)) => (total, Err(format!("Transcription task failed: {e}"))),
+        (_, Ok(Err(e))) => (total, Err(e)),
+        _ => (total, Ok(())),
     }
+}
+
+/// Reports one job that a cancel caught between stages.
+fn emit_cancelled_job(app: &AppHandle, work: &WorkItem) {
+    let mut p = payload(&work.item.id, &work.item.display_name, "skipped");
+    p.message = Some("Cancelled.".to_string());
+    emit_job(app, p);
+}
+
+/// Stage 1: owns the live queue. Resolves each item, skips existing output,
+/// downloads podcast episodes, and hands the audio path to Whisper.
+///
+/// The only stage that may close the queue (`try_finish_pending`), and only
+/// once nothing is in flight downstream.
+fn download_stage(
+    app: &AppHandle,
+    tx: tokio::sync::mpsc::Sender<ReadyJob>,
+    done: &Arc<AtomicUsize>,
+) {
+    loop {
+        if cancel_requested() {
+            emit_skipped_remaining(app, done);
+            break;
+        }
+
+        let Some(item) = pop_pending() else {
+            // Stay alive while a later stage still has a job, so files added via
+            // `append_to_batch` are not dropped. The recheck after the sleep runs
+            // under the queue lock, so an acknowledged append is never lost.
+            std::thread::sleep(IDLE_POLL);
+            if !cancel_requested() && try_finish_pending() {
+                break;
+            }
+            continue;
+        };
+
+        let wi = match prepare_work_item(&item) {
+            Ok(w) => w,
+            Err(e) => {
+                let mut p = payload(&item.id, &item.display_name, "error");
+                p.message = Some(e);
+                emit_job(app, p);
+                continue;
+            }
+        };
+        if wi.md_path.exists() {
+            let mut p = payload(&wi.item.id, &wi.item.display_name, "skipped");
+            p.message = Some(format!("Skipped (exists): {}", wi.md_path.display()));
+            p.output_path = Some(wi.md_path.display().to_string());
+            emit_job(app, p);
+            continue;
+        }
+
+        BATCH_TOTAL.fetch_add(1, Ordering::SeqCst);
+        let id = wi.item.id.clone();
+        let display_name = wi.item.display_name.clone();
+
+        // Podcast episodes: download into the chosen output folder (same stem as the .md).
+        let audio_path = if wi.item.is_podcast() && !wi.local_audio.exists() {
+            let mut p = payload(&id, &display_name, "download");
+            p.download_pct = Some(0);
+            p.overall = Some(overall_snapshot(done));
+            emit_job(app, p);
+
+            let app_p = app.clone();
+            let id_p = id.clone();
+            let disp_p = display_name.clone();
+            let last_pct = AtomicI32::new(-1);
+            let dest = wi.local_audio.clone();
+            let dl =
+                podcast::download_to_file_blocking(&wi.item.source, &dest, move |dl, total_b| {
+                    // No Content-Length means no meaningful percentage.
+                    let Some(pct) = (dl * 100).checked_div(total_b) else {
+                        return;
+                    };
+                    let pct = pct as i32;
+                    if last_pct.swap(pct, Ordering::Relaxed) == pct {
+                        return;
+                    }
+                    let mut p = payload(&id_p, &disp_p, "download");
+                    p.download_pct = Some(pct);
+                    emit_job(&app_p, p);
+                });
+            match dl {
+                Ok(()) => dest,
+                Err(e) => {
+                    // A cancel mid-download surfaces here; report the whole
+                    // remaining tail as cancelled rather than as one error.
+                    if cancel_requested() {
+                        emit_cancelled(app, &id, &display_name, done);
+                        break;
+                    }
+                    emit_error(app, &id, &display_name, e, done);
+                    continue;
+                }
+            }
+        } else {
+            wi.local_audio.clone()
+        };
+
+        // Waiting for Whisper: the row reads "queued" again rather than keeping
+        // a finished download bar. Local files skip this — nothing changed.
+        if wi.item.is_podcast() {
+            emit_job(app, payload(&id, &display_name, "downloaded"));
+        }
+
+        let mut job = ReadyJob {
+            work: wi,
+            audio_path,
+            _inflight: InFlight::new(),
+        };
+        let mut handed_on = false;
+        loop {
+            if cancel_requested() {
+                emit_cancelled(app, &id, &display_name, done);
+                break;
+            }
+            match tx.try_send(job) {
+                Ok(()) => {
+                    handed_on = true;
+                    break;
+                }
+                Err(tokio::sync::mpsc::error::TrySendError::Full(back)) => {
+                    job = back;
+                    std::thread::sleep(std::time::Duration::from_millis(40));
+                }
+                // Whisper is gone (its model failed to load); its error ends the batch.
+                Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => break,
+            }
+        }
+        if !handed_on {
+            break;
+        }
+    }
+    // Dropping `tx` ends the Whisper stage once it has drained the channel.
+}
+
+/// Stage 2: owns the single `WhisperContext`. Decodes, transcribes, optionally
+/// diarizes, and hands the transcript to the summary stage.
+fn whisper_stage(
+    app: &AppHandle,
+    cfg: &AppConfig,
+    model_path: &Path,
+    mut rx: tokio::sync::mpsc::Receiver<ReadyJob>,
+    tx: tokio::sync::mpsc::Sender<TranscribedJob>,
+    done: &Arc<AtomicUsize>,
+) -> Result<(), String> {
+    let want_gpu = cfg.use_gpu;
+    let gpu_ok = crate::vulkan_runtime::gpu_usable();
+    if want_gpu && !gpu_ok {
+        // Settings badge only shows this when the drawer is open; surface it
+        // once at batch start so a "Use GPU" run is not silently on CPU.
+        let mut p = payload("", "", "queued");
+        p.message = Some(
+            "GPU requested but Vulkan loader unavailable — running Whisper on CPU.".to_string(),
+        );
+        emit_job(app, p);
+    }
+    let ctx_params = WhisperContextParameters {
+        use_gpu: gpu_ok && want_gpu,
+        ..Default::default()
+    };
+
+    let model_path_str = model_path
+        .to_str()
+        .ok_or_else(|| "Whisper model path contains non-UTF-8 characters".to_string())?;
+    let ctx = WhisperContext::new_with_params(model_path_str, ctx_params)
+        .map_err(|e| format!("Whisper init: {e}"))?;
+
+    // Drains the channel even after a cancel, so every job that reached it is
+    // reported; the download stage stops feeding it and closes it.
+    while let Some(job) = rx.blocking_recv() {
+        let ReadyJob {
+            work: wi,
+            audio_path,
+            _inflight,
+        } = job;
+        let id = wi.item.id.clone();
+        let display_name = wi.item.display_name.clone();
+
+        if cancel_requested() {
+            emit_cancelled_job(app, &wi);
+            continue;
+        }
+
+        let mut p = payload(&id, &display_name, "whisper");
+        p.whisper_pct = Some(0);
+        p.overall = Some(overall_snapshot(done));
+        emit_job(app, p);
+
+        // Whisper reports whole percent; dedupe so one event per percent reaches the UI.
+        let on_progress = {
+            let app_pg = app.clone();
+            let id_pg = id.clone();
+            let disp_pg = display_name.clone();
+            let mut last = 0i32;
+            move |pct: i32| {
+                if pct == last {
+                    return;
+                }
+                last = pct;
+                let mut p = payload(&id_pg, &disp_pg, "whisper");
+                p.whisper_pct = Some(pct);
+                emit_job(&app_pg, p);
+            }
+        };
+
+        let samples = match decode_file_to_mono_16k(&audio_path, cancel_requested) {
+            Ok(s) => s,
+            Err(e) => {
+                if cancel_requested() || e == "Cancelled." {
+                    emit_cancelled_job(app, &wi);
+                } else {
+                    emit_error(app, &id, &display_name, e, done);
+                }
+                continue;
+            }
+        };
+
+        let lines = match transcribe_samples(&ctx, &samples, cfg, on_progress) {
+            Ok(t) => t,
+            Err(e) => {
+                if cancel_requested() || e == "Cancelled." {
+                    emit_cancelled_job(app, &wi);
+                } else {
+                    emit_error(app, &id, &display_name, e, done);
+                }
+                continue;
+            }
+        };
+
+        if lines.is_empty() {
+            emit_error(
+                app,
+                &id,
+                &display_name,
+                "No speech detected.".to_string(),
+                done,
+            );
+            continue;
+        }
+
+        let mut raw = llm::format_transcript(&lines, &[]);
+        if cfg.diarization_enabled {
+            let mut p = payload(&id, &display_name, "diarize");
+            p.message = Some("Separating speakers…".to_string());
+            emit_job(app, p);
+            match diarize::label_transcript(&samples, &lines, cfg.speaker_count(), cancel_requested)
+            {
+                Ok(labeled) => raw = labeled,
+                Err(e) if cancel_requested() || e == "Cancelled." => {
+                    emit_cancelled_job(app, &wi);
+                    continue;
+                }
+                Err(e) => {
+                    // Keep the unlabeled transcript rather than failing the file.
+                    let mut p = payload(&id, &display_name, "diarize");
+                    p.message = Some(format!("Speaker labels skipped: {e}"));
+                    emit_job(app, p);
+                }
+            }
+        }
+        drop(samples);
+
+        if cancel_requested() {
+            emit_cancelled_job(app, &wi);
+            continue;
+        }
+
+        // Waiting for the summary stage: say so instead of leaving a 100 % bar.
+        emit_job(app, payload(&id, &display_name, "transcribed"));
+
+        let job = TranscribedJob {
+            work: wi,
+            raw_text: raw,
+            _inflight,
+        };
+        // The summary stage keeps receiving until this sender is dropped, and on
+        // a cancel it settles each job at once, so this cannot block for long.
+        if tx.blocking_send(job).is_err() {
+            break;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

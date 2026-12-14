@@ -65,8 +65,12 @@ export const fr: Messages = {
   "stage.diarize": "Locuteurs",
   "stage.llm": "LLM",
   "stage.queued": "En attente",
+  "stage.downloaded": "Téléchargé",
+  "stage.transcribed": "Transcrit",
 
   "details.queued": "En attente dans la file…",
+  "details.downloaded": "Téléchargé, en attente de transcription…",
+  "details.transcribed": "Transcrit, en attente du résumé…",
   "details.download": "Téléchargement de l’épisode…",
   "details.downloadPct": "Téléchargement de l’épisode… {pct} %",
   "details.whisper": "Transcription…",
