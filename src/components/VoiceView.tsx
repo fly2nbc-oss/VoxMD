@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   CircleStop,
   FileText,
   FolderOpen,
@@ -25,6 +27,7 @@ import {
   formatUsd,
   providerLabel,
   scriptChars,
+  SEGMENTS_PER_PAGE,
   ttsKey,
 } from "../lib/tts";
 import type { AppConfig, OpenedText, TtsVoice, VoiceScript, VoiceSegment } from "../types";
@@ -77,6 +80,7 @@ export function VoiceView({
     error: "",
   });
   const [analyzing, setAnalyzing] = useState(false);
+  const [page, setPage] = useState(0);
   const [previewing, setPreviewing] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const urlRef = useRef<string | null>(null);
@@ -169,6 +173,7 @@ export function VoiceView({
         script: opened.script ? forProvider(opened.script, config.ttsProvider) : null,
         dirty: false,
       });
+      setPage(0);
       onStatus(
         opened.script
           ? t("voice.scriptLoaded", { path: opened.scriptPath })
@@ -186,6 +191,7 @@ export function VoiceView({
       const made = await invoke<VoiceScript>("voice_build_script", {
         config,
         text: doc.opened.text,
+        path: doc.opened.path,
         useLlm,
       });
       const next = forProvider(
@@ -194,9 +200,12 @@ export function VoiceView({
       );
       await invoke("voice_save_script", { path: doc.opened.path, script: next });
       onDocChange({ ...doc, script: next, dirty: false });
-      onStatus(t("voice.scriptMade", { segments: next.segments.length, speakers: next.speakers.length }));
+      setPage(0);
+      const made_ = t("voice.scriptMade", { segments: next.segments.length, speakers: next.speakers.length });
+      onStatus(next.plainParts ? `${made_} ${t("voice.plainParts", { n: next.plainParts })}` : made_);
     } catch (e) {
-      onStatus(toMsg(e));
+      const msg = toMsg(e);
+      onStatus(msg === "Cancelled." ? t("voice.directionsCancelled") : msg);
     } finally {
       setAnalyzing(false);
       events.setProgress(null);
@@ -293,7 +302,23 @@ export function VoiceView({
     void invoke("cancel_voicing").catch((e) => onStatus(toMsg(e)));
   };
 
+  const cancelAnalyze = () => {
+    void invoke("cancel_voice_script").catch((e) => onStatus(toMsg(e)));
+  };
+
+  const formatEta = (s: number | null | undefined): string => {
+    if (s == null) return "";
+    if (s < 60) return t("voice.etaUnderMinute");
+    const min = Math.round(s / 60);
+    return min < 60
+      ? t("voice.etaMinutes", { n: min })
+      : t("voice.etaHours", { h: Math.floor(min / 60), m: min % 60 });
+  };
+
   const progress = events.progress;
+  const pageCount = script ? Math.max(1, Math.ceil(script.segments.length / SEGMENTS_PER_PAGE)) : 1;
+  const currentPage = Math.min(page, pageCount - 1);
+  const pageStart = currentPage * SEGMENTS_PER_PAGE;
   const pct =
     progress && progress.total > 0 ? Math.min(100, (progress.done / progress.total) * 100) : 0;
   const resultPath = events.result?.outputPath ?? script?.outputFile ?? null;
@@ -450,8 +475,16 @@ export function VoiceView({
               <span>{t("voice.directPlain")}</span>
             </button>
           </div>
-          {analyzing && progress?.stage === "analyze" ? (
-            <p className="field-hint">{progress.message}</p>
+          {analyzing ? (
+            <div className="voice-analyzing">
+              <p className="field-hint">
+                {progress?.stage === "analyze" ? progress.message : t("common.loading")}
+                {progress?.stage === "analyze" && progress.etaS != null ? ` · ${formatEta(progress.etaS)}` : ""}
+              </p>
+              <button type="button" className="btn-secondary btn-sm" onClick={cancelAnalyze}>
+                {t("common.cancel")}
+              </button>
+            </div>
           ) : !llmReady ? (
             <p className="field-hint">{t("voice.needLlm")}</p>
           ) : null}
@@ -471,21 +504,34 @@ export function VoiceView({
               <span className="field-hint">
                 {t("voice.scriptCount", { segments: script.segments.length })}
                 {script.madeBy === "llm" ? ` · ${t("voice.byAi")}` : ""}
+                {script.plainParts ? ` · ${t("voice.plainPartsShort", { n: script.plainParts })}` : ""}
               </span>
               <span className="voice-spacer" />
-              <button
-                type="button"
-                className="btn-ghost btn-sm"
-                disabled={running || analyzing || !llmReady}
-                onClick={() => void analyze(true)}
-                title={llmReady ? t("voice.redoTitle") : t("voice.needLlm")}
-              >
-                {analyzing ? <Loader2 size={16} className="icon spin" aria-hidden /> : <Sparkles size={16} aria-hidden />}
-                <span>{t("voice.redo")}</span>
-              </button>
+              {analyzing ? (
+                <button type="button" className="btn-secondary btn-sm" onClick={cancelAnalyze}>
+                  <Loader2 size={16} className="icon spin" aria-hidden />
+                  <span>
+                    {t("common.cancel")}
+                    {progress?.stage === "analyze" ? ` · ${progress.message}` : ""}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-ghost btn-sm"
+                  disabled={running || !llmReady}
+                  onClick={() => void analyze(true)}
+                  title={llmReady ? t("voice.redoTitle") : t("voice.needLlm")}
+                >
+                  <Sparkles size={16} aria-hidden />
+                  <span>{t("voice.redo")}</span>
+                </button>
+              )}
             </div>
-            <ol className="voice-segments">
-              {script.segments.map((seg, i) => (
+            <ol className="voice-segments" start={pageStart + 1}>
+              {script.segments.slice(pageStart, pageStart + SEGMENTS_PER_PAGE).map((seg, k) => {
+                const i = pageStart + k;
+                return (
                 <li key={i} className="voice-segment">
                   <div className="voice-segment-meta">
                     <select
@@ -542,8 +588,49 @@ export function VoiceView({
                     onChange={(e) => updateSegment(i, { text: e.target.value })}
                   />
                 </li>
-              ))}
+                );
+              })}
             </ol>
+            {pageCount > 1 ? (
+              <nav className="voice-pager" aria-label={t("voice.pagerLabel")}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={currentPage === 0}
+                  title={t("voice.pagePrev")}
+                  aria-label={t("voice.pagePrev")}
+                  onClick={() => setPage(currentPage - 1)}
+                >
+                  <ChevronLeft size={16} aria-hidden />
+                </button>
+                <select
+                  className="input"
+                  value={currentPage}
+                  aria-label={t("voice.pagerLabel")}
+                  onChange={(e) => setPage(Number(e.target.value))}
+                >
+                  {Array.from({ length: pageCount }, (_, p) => (
+                    <option key={p} value={p}>
+                      {t("voice.pageRange", {
+                        from: (p * SEGMENTS_PER_PAGE + 1).toLocaleString(locale),
+                        to: Math.min((p + 1) * SEGMENTS_PER_PAGE, script.segments.length).toLocaleString(locale),
+                        total: script.segments.length.toLocaleString(locale),
+                      })}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={currentPage >= pageCount - 1}
+                  title={t("voice.pageNext")}
+                  aria-label={t("voice.pageNext")}
+                  onClick={() => setPage(currentPage + 1)}
+                >
+                  <ChevronRight size={16} aria-hidden />
+                </button>
+              </nav>
+            ) : null}
           </section>
 
           <aside className="voice-side">
@@ -629,6 +716,7 @@ export function VoiceView({
                     </div>
                     <p className="field-hint">
                       {Math.round(pct)} %{progress?.message ? ` · ${progress.message}` : ""}
+                      {progress?.stage === "speak" && progress.etaS != null ? ` · ${formatEta(progress.etaS)}` : ""}
                     </p>
                   </>
                 ) : resultPath ? (

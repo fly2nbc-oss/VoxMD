@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defaultConfig } from "../defaults";
-import { estimateUsd, forProvider, pricePerMillion, scriptChars, ttsKey } from "./tts";
+import { estimateUsd, etaSeconds, forProvider, pricePerMillion, scriptChars, trackEta, ttsKey } from "./tts";
 import type { VoiceScript } from "../types";
 
 const script: VoiceScript = {
@@ -45,5 +45,20 @@ describe("tts helpers", () => {
     expect(next.singleVoiceId).toBeNull();
     expect(next.speakers[0].voiceId).toBeNull();
     expect(forProvider(script, "elevenlabs").speakers[0].voiceId).toBe("v1");
+  });
+});
+
+describe("eta", () => {
+  it("waits for 10 s of pace, then projects the rest", () => {
+    const t = trackEta(null, { stage: "speak", done: 0 }, 0);
+    expect(etaSeconds(t, { done: 100, total: 1000 }, 5_000)).toBeNull();
+    expect(etaSeconds(t, { done: 100, total: 1000 }, 20_000)).toBe(180);
+  });
+
+  it("restarts on a new stage or when progress goes back", () => {
+    const a = trackEta(null, { stage: "analyze", done: 3 }, 0);
+    expect(trackEta(a, { stage: "analyze", done: 5 }, 1)).toBe(a);
+    expect(trackEta(a, { stage: "speak", done: 0 }, 2).stage).toBe("speak");
+    expect(trackEta(a, { stage: "analyze", done: 1 }, 3).d0).toBe(1);
   });
 });

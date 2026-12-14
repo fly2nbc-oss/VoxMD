@@ -3,8 +3,9 @@ import { Loader2 } from "lucide-react";
 import { useState } from "react";
 import { useT } from "../i18n/I18nProvider";
 import { toMsg } from "../lib/jobs";
-import { ELEVENLABS_MODELS, pricePerMillion, ttsKey } from "../lib/tts";
+import { ELEVENLABS_MODELS, pricePerMillion, TTS_KEY_URLS, ttsKey } from "../lib/tts";
 import type { KeyStorage } from "../lib/secrets";
+import { KeyLink } from "./KeyLink";
 import { KeyStorageHint } from "./KeyStorageHint";
 import type { AppConfig, TtsProvider } from "../types";
 
@@ -106,6 +107,10 @@ export function NarrationSettings({ config, ring, set, keyStorage }: Props) {
           </p>
         )}
         <KeyStorageHint storage={keyStorage} />
+        <KeyLink
+          url={TTS_KEY_URLS[xai ? "xai" : "elevenlabs"]}
+          label={t("settings.getKey", { provider: xai ? "xAI" : "ElevenLabs" })}
+        />
       </div>
 
       {xai ? null : (

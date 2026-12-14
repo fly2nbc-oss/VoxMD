@@ -117,3 +117,15 @@ describe("summaryWouldRun", () => {
     ).toBe(false);
   });
 });
+
+describe("key pages", () => {
+  it("every named provider links to an https page for its key or setup", () => {
+    for (const preset of LLM_PROVIDER_PRESETS) {
+      if (preset.id === "custom") {
+        expect(preset.keyUrl).toBeUndefined();
+        continue;
+      }
+      expect(preset.keyUrl, preset.id).toMatch(/^https:\/\//);
+    }
+  });
+});

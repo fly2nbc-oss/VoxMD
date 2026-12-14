@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { etaSeconds, trackEta, type EtaTrack } from "../lib/tts";
 import type { VoiceCompletePayload, VoiceProgressPayload } from "../types";
 
 export interface VoiceEvents {
@@ -21,6 +22,7 @@ export function useVoiceEvents(): VoiceEvents {
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<VoiceProgressPayload | null>(null);
   const [result, setResult] = useState<(VoiceCompletePayload & { seq: number }) | null>(null);
+  const etaRef = useRef<EtaTrack | null>(null);
 
   useEffect(() => {
     void invoke<boolean>("voicing_state")
@@ -38,13 +40,17 @@ export function useVoiceEvents(): VoiceEvents {
     (async () => {
       track(
         await listen<VoiceProgressPayload>("voice_progress", (e) => {
-          setProgress(e.payload);
+          const now = Date.now();
+          const track = trackEta(etaRef.current, e.payload, now);
+          etaRef.current = track;
+          setProgress({ ...e.payload, etaS: etaSeconds(track, e.payload, now) });
         }),
       );
       track(
         await listen<VoiceCompletePayload>("voice_complete", (e) => {
           setRunning(false);
           setProgress(null);
+          etaRef.current = null;
           setResult((prev) => ({ ...e.payload, seq: (prev?.seq ?? 0) + 1 }));
         }),
       );

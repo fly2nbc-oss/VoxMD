@@ -1,4 +1,4 @@
-import type { AppConfig, TtsProvider, VoiceScript } from "../types";
+import type { AppConfig, TtsProvider, VoiceProgressPayload, VoiceScript } from "../types";
 
 /**
  * ElevenLabs models offered in Settings. Audio tags ([whispers], [excited])
@@ -64,3 +64,47 @@ export function formatUsd(value: number, locale: string): string {
     maximumFractionDigits: 2,
   }).format(value);
 }
+
+/** Where each voice provider hands out API keys. Checked 2026-12-14. */
+export const TTS_KEY_URLS: Record<TtsProvider, string> = {
+  elevenlabs: "https://elevenlabs.io/app/developers/api-keys",
+  xai: "https://console.x.ai",
+};
+
+/** Where a stage's pace is measured from. */
+export interface EtaTrack {
+  stage: string;
+  t0: number;
+  d0: number;
+}
+
+/** Starts a new measurement when the stage changes or progress goes back. */
+export function trackEta(
+  prev: EtaTrack | null,
+  p: Pick<VoiceProgressPayload, "stage" | "done">,
+  now: number,
+): EtaTrack {
+  if (!prev || prev.stage !== p.stage || p.done < prev.d0) {
+    return { stage: p.stage, t0: now, d0: p.done };
+  }
+  return prev;
+}
+
+/**
+ * Seconds left at the pace since `track` began, or null while there is too
+ * little to go on (under 10 s or nothing done yet). Pieces taken from the cache
+ * make the first minutes look fast; the estimate settles as real requests run.
+ */
+export function etaSeconds(
+  track: EtaTrack,
+  p: Pick<VoiceProgressPayload, "done" | "total">,
+  now: number,
+): number | null {
+  const elapsed = (now - track.t0) / 1000;
+  const progressed = p.done - track.d0;
+  if (elapsed < 10 || progressed <= 0 || p.total <= p.done) return null;
+  return Math.round(((p.total - p.done) * elapsed) / progressed);
+}
+
+/** Segments shown per page in the directions editor. */
+export const SEGMENTS_PER_PAGE = 50;

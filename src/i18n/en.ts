@@ -190,6 +190,8 @@ export const en = {
   "settings.apiKey": "API key",
   "settings.keyStorageKeyring": "Stored in the system keychain, not in the settings file.",
   "settings.keyStorageFile": "No system keychain found: the key is stored in the settings file.",
+  "settings.getKey": "Get an API key from {provider}",
+  "settings.setupLocal": "How to set up {provider}",
   "settings.verify": "Verify",
   "settings.verifying": "Checking…",
   "settings.verifyTitle": "Check the key against the provider’s model list",
@@ -455,6 +457,16 @@ export const en = {
   "voice.voicesNeedKey": "Voices load once a {provider} key is set in Settings ▸ Narrate.",
   "voice.voicesNone": "The provider returned no voices for this key.",
   "voice.voicesHint": "Pick a voice per speaker; the speaker icon plays a sample.",
+  "voice.plainParts": "{n} part(s) the AI could not direct were split plainly; check them before narrating.",
+  "voice.plainPartsShort": "{n} split plainly",
+  "voice.directionsCancelled": "Stopped. Parts already directed are kept and reused next time.",
+  "voice.etaUnderMinute": "less than a minute left",
+  "voice.etaMinutes": "about {n} min left",
+  "voice.etaHours": "about {h} h {m} min left",
+  "voice.pagerLabel": "Segments shown",
+  "voice.pagePrev": "Previous segments",
+  "voice.pageNext": "Next segments",
+  "voice.pageRange": "{from}–{to} of {total}",
 } as const;
 
 export type MessageKey = keyof typeof en;

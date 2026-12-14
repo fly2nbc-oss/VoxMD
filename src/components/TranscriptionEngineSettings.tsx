@@ -4,7 +4,9 @@ import { useState } from "react";
 import { useT } from "../i18n/I18nProvider";
 import { engineLabel, isCloudEngine, sttKey, TRANSCRIPTION_ENGINES } from "../lib/cloudStt";
 import { toMsg } from "../lib/jobs";
+import { TTS_KEY_URLS } from "../lib/tts";
 import type { KeyStorage } from "../lib/secrets";
+import { KeyLink } from "./KeyLink";
 import { KeyStorageHint } from "./KeyStorageHint";
 import type { AppConfig, TranscriptionEngine } from "../types";
 
@@ -122,6 +124,10 @@ export function TranscriptionEngineSettings({ config, ring, set, keyStorage }: P
             </p>
           )}
           <KeyStorageHint storage={keyStorage} />
+          <KeyLink
+            url={TTS_KEY_URLS[xai ? "xai" : "elevenlabs"]}
+            label={t("settings.getKey", { provider: xai ? "xAI" : "ElevenLabs" })}
+          />
         </div>
       ) : null}
     </div>

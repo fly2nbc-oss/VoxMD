@@ -105,6 +105,8 @@ export interface VoiceScript {
   provider: string;
   outputFile?: string | null;
   madeBy: string;
+  /** Parts the AI could not direct, split plainly instead (absent when 0). */
+  plainParts?: number;
 }
 
 export interface OpenedText {
@@ -121,6 +123,8 @@ export interface VoiceProgressPayload {
   done: number;
   total: number;
   message: string;
+  /** Seconds left, estimated in the frontend from the pace so far (`lib/tts.ts`). */
+  etaS?: number | null;
 }
 
 export interface VoiceCompletePayload {

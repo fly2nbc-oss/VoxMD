@@ -53,6 +53,7 @@ import type {
 import { LanguagePicker } from "./LanguagePicker";
 import { Modal } from "./Modal";
 import { NarrationSettings } from "./NarrationSettings";
+import { KeyLink } from "./KeyLink";
 import { KeyStorageHint } from "./KeyStorageHint";
 import { SettingsTransfer } from "./SettingsTransfer";
 import type { KeyStorage } from "../lib/secrets";
@@ -776,6 +777,20 @@ export function SettingsDrawer({
               <p className="field-hint">{t("search.apiKeyHint")}</p>
             )}
             <KeyStorageHint storage={keyStorage} />
+            {(() => {
+              const preset = LLM_PROVIDER_PRESETS.find((p) => p.id === config.llmProvider);
+              if (!preset?.keyUrl) return null;
+              return (
+                <KeyLink
+                  url={preset.keyUrl}
+                  label={
+                    providerIsLocal
+                      ? t("settings.setupLocal", { provider: preset.label })
+                      : t("settings.getKey", { provider: preset.label })
+                  }
+                />
+              );
+            })()}
           </div>
 
           {modelPicker}

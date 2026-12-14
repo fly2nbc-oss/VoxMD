@@ -6,6 +6,8 @@ export interface LlmProviderPreset {
   /** Endpoint root; `/chat/completions` and `/models` hang off it. */
   baseUrl: string;
   defaultModel: string;
+  /** Where the provider hands out API keys (or, for a local server, how to set it up). Checked 2026-12-14. */
+  keyUrl?: string;
 }
 
 /**
@@ -22,66 +24,77 @@ export const LLM_PROVIDER_PRESETS: LlmProviderPreset[] = [
     label: "DeepSeek",
     baseUrl: "https://api.deepseek.com",
     defaultModel: "deepseek-v4-pro",
+    keyUrl: "https://platform.deepseek.com/api_keys",
   },
   {
     id: "openrouter",
     label: "OpenRouter",
     baseUrl: "https://openrouter.ai/api/v1",
     defaultModel: "google/gemini-2.5-flash",
+    keyUrl: "https://openrouter.ai/settings/keys",
   },
   {
     id: "openai",
     label: "OpenAI",
     baseUrl: "https://api.openai.com/v1",
     defaultModel: "gpt-4.1-mini",
+    keyUrl: "https://platform.openai.com/api-keys",
   },
   {
     id: "anthropic",
     label: "Anthropic",
     baseUrl: "https://api.anthropic.com/v1",
     defaultModel: "claude-sonnet-5",
+    keyUrl: "https://platform.claude.com/settings/keys",
   },
   {
     id: "google",
     label: "Google Gemini",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
     defaultModel: "gemini-2.5-flash",
+    keyUrl: "https://aistudio.google.com/apikey",
   },
   {
     id: "mistral",
     label: "Mistral",
     baseUrl: "https://api.mistral.ai/v1",
     defaultModel: "mistral-medium-latest",
+    keyUrl: "https://console.mistral.ai/api-keys",
   },
   {
     id: "groq",
     label: "Groq",
     baseUrl: "https://api.groq.com/openai/v1",
     defaultModel: "llama-3.3-70b-versatile",
+    keyUrl: "https://console.groq.com/keys",
   },
   {
     id: "xai",
     label: "xAI Grok",
     baseUrl: "https://api.x.ai/v1",
     defaultModel: "grok-4",
+    keyUrl: "https://console.x.ai",
   },
   {
     id: "together",
     label: "Together AI",
     baseUrl: "https://api.together.xyz/v1",
     defaultModel: "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+    keyUrl: "https://api.together.ai/settings/api-keys",
   },
   {
     id: "ollama",
     label: "Ollama (local)",
     baseUrl: "http://localhost:11434/v1",
     defaultModel: "llama3.1",
+    keyUrl: "https://ollama.com/download",
   },
   {
     id: "lmstudio",
     label: "LM Studio (local)",
     baseUrl: "http://localhost:1234/v1",
     defaultModel: "",
+    keyUrl: "https://lmstudio.ai/docs/developer",
   },
   {
     id: "custom",

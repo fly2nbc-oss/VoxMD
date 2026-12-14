@@ -25,6 +25,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), version
 
 ### Changed
 
+- **Narration handles texts of several hours.** Stage directions are made in parts of 8,000 characters; each finished part is kept next to the text, so stopping (new *Cancel* button) or a failure resumes where it left off. A part the AI cannot direct — broken JSON or more than a fifth of the text missing, after three tries — is split plainly instead of failing the whole text, and the page says how many. Speaking runs up to three requests at once, retries rate limits, timeouts, server and network errors up to six times with growing waits, and writes the MP3 straight to disk instead of holding hours of audio in memory. The editor shows 50 segments per page, and both steps show the time left.
+
+- **Links to the key pages.** Under the API key fields of Summary, Transcription and Narrate, a link opens the provider's page for creating a key (DeepSeek, OpenRouter, OpenAI, Anthropic, Google, Mistral, Groq, xAI, Together, ElevenLabs), or the setup page for Ollama and LM Studio.
+
 - **New app icon in the new colours.** The sound wave now carries the three mode colours (blue, orange, violet) on the same near-black tile as the logo in the sidebar, the speech bubble says *MD* in the accent blue, and the name is gone from the icon, where it was unreadable at taskbar size. The source is `src-tauri/icons/icon.svg`.
 
 - **Design follows UI design system v2.1.** VoxMD is its reference implementation: the "Klar" palette, mode colours and the new components are now written down there. Two contrast fixes came out of it — field borders in light mode (3.1:1 on the window background, was 2.9:1) and the primary button under the pointer in dark mode, which now gets darker instead of lighter (white text 6.2:1, was 4.3:1). Corner radii and font weights use only the system's values.

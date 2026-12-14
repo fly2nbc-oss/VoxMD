@@ -146,9 +146,18 @@ async fn voice_build_script(
     app: tauri::AppHandle,
     config: AppConfig,
     text: String,
+    path: Option<String>,
     use_llm: bool,
 ) -> Result<voice::VoiceScript, String> {
-    voice::build_script(&app, &config, &text, use_llm).await
+    let path = path.map(std::path::PathBuf::from);
+    voice::build_script(&app, &config, &text, path.as_deref(), use_llm).await
+}
+
+/// Stops the stage directions after the part in progress; finished parts stay
+/// cached next to the text, so the next try resumes.
+#[tauri::command]
+fn cancel_voice_script() {
+    voice::request_cancel_directions();
 }
 
 #[tauri::command(async)]
@@ -358,6 +367,7 @@ pub fn run() {
             dictation_state,
             voice_open_text,
             voice_build_script,
+            cancel_voice_script,
             voice_save_script,
             tts_list_voices,
             tts_preview,

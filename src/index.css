@@ -1466,6 +1466,14 @@ select.input {
   text-decoration: underline;
 }
 
+.key-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  font-size: 12px;
+}
+
 .settings-dirty {
   display: inline-flex;
   align-items: center;
@@ -2059,6 +2067,25 @@ select.input {
 .voice-step.is-current .voice-step-num {
   background: var(--mode-voice-fill);
   color: var(--on-fill);
+}
+
+.voice-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.voice-pager select {
+  width: auto;
+}
+
+.voice-analyzing {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
 }
 
 .voice-empty {

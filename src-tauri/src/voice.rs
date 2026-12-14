@@ -21,6 +21,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use std::io::Write as _;
+
+use futures::StreamExt as _;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
@@ -32,11 +35,26 @@ use crate::tts::{self, Provider};
 
 static VOICING: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
+/// Cancels the stage directions (`build_script`), which run outside the slot.
+static DIRECT_CANCEL: AtomicBool = AtomicBool::new(false);
 
 const SCRIPT_SUFFIX: &str = ".voxmd-voice.json";
 /// Characters per LLM call for the directions. The answer repeats the text
 /// verbatim plus JSON, so it is about twice the input in tokens.
-const DIRECT_PART_CHARS: usize = 12_000;
+/// Text per LLM call. Small enough that the model's answer (the same text
+/// again as JSON, plus tags) stays well inside its output budget — a cut-off
+/// answer is invalid JSON and costs a retry.
+const DIRECT_PART_CHARS: usize = 8_000;
+/// Tries per part before it falls back to the plain split.
+const DIRECT_ATTEMPTS: usize = 3;
+/// A directed part must keep at least this share of the letters and digits of
+/// its text; below that the model summarised or dropped passages.
+const MIN_COVERAGE: f64 = 0.8;
+/// Requests in flight at once while speaking. ElevenLabs allows 2–15 by plan;
+/// above the limit it answers 429, which `synthesize_with_retry` waits out.
+const SPEAK_CONCURRENCY: usize = 3;
+/// Tries per piece, with waits of 2, 5, 10, 20, 40 s between them.
+const SPEAK_ATTEMPTS: usize = 6;
 const LEAD_IN_MS: u32 = 300;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -93,6 +111,14 @@ pub struct VoiceScript {
     /// `llm` or `plain`: how the directions were made.
     #[serde(default)]
     pub made_by: String,
+    /// Parts of an `llm` script the model could not direct (after
+    /// `DIRECT_ATTEMPTS`), split plainly instead.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub plain_parts: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 fn one() -> u32 {
@@ -295,6 +321,7 @@ pub fn plain_script(text: &str, language: &str) -> VoiceScript {
         provider: String::new(),
         output_file: None,
         made_by: "plain".to_string(),
+        plain_parts: 0,
     }
 }
 
@@ -325,7 +352,7 @@ fn split_parts(text: &str, max: usize) -> Vec<String> {
     parts
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DirectedPart {
     #[serde(default)]
@@ -344,11 +371,137 @@ fn parse_directed(answer: &str) -> Result<DirectedPart, String> {
         .map_err(|e| format!("The model's directions are not valid JSON: {e}"))
 }
 
+/// Letters and digits that would be spoken: speaker labels and timestamps do
+/// not count, so a model dropping them is not penalised.
+fn spoken_len(text: &str) -> usize {
+    text.lines()
+        .map(|line| {
+            let line = strip_timestamp(line.trim());
+            let line = speaker_label(line).map_or(line, |(_, rest)| rest);
+            line.chars().filter(|c| c.is_alphanumeric()).count()
+        })
+        .sum()
+}
+
+/// Share of the part's spoken text that survived in the segments.
+fn coverage(part: &str, segments: &[Segment]) -> f64 {
+    let want = spoken_len(part);
+    if want == 0 {
+        return 1.0;
+    }
+    let got: usize = segments.iter().map(|s| spoken_len(&s.text)).sum();
+    got as f64 / want as f64
+}
+
+/// A part the model could not direct, split like `plain_script` and mapped
+/// onto the speakers found so far (same name → same id; unlabelled prose goes
+/// to the first speaker).
+fn plain_part(part: &str, language: &str, speakers: &mut Vec<Speaker>) -> Vec<Segment> {
+    let plain = plain_script(part, language);
+    let mut map: Vec<(String, String)> = Vec::new();
+    for sp in &plain.speakers {
+        let found = speakers
+            .iter()
+            .find(|s| s.name.eq_ignore_ascii_case(&sp.name))
+            .or_else(|| (sp.name == "Narrator").then(|| speakers.first()).flatten())
+            .map(|s| s.id.clone());
+        let id = found.unwrap_or_else(|| {
+            let mut n = speakers.len() + 1;
+            while speakers.iter().any(|s| s.id == format!("P{n}")) {
+                n += 1;
+            }
+            let id = format!("P{n}");
+            speakers.push(Speaker {
+                id: id.clone(),
+                ..sp.clone()
+            });
+            id
+        });
+        map.push((sp.id.clone(), id));
+    }
+    plain
+        .segments
+        .into_iter()
+        .map(|mut seg| {
+            if let Some((_, to)) = map.iter().find(|(from, _)| *from == seg.speaker) {
+                seg.speaker = to.clone();
+            }
+            seg
+        })
+        .collect()
+}
+
+/// Cache of directed parts next to the text, so a cancelled or failed run over
+/// a long text resumes instead of paying for every part again. Keyed by
+/// endpoint, model and part text; removed once the whole script is made.
+fn directions_cache(text_path: &Path) -> PathBuf {
+    let stem = text_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("text");
+    text_path.with_file_name(format!(".{stem}.voxmd-directions"))
+}
+
+fn part_key(cfg: &AppConfig, part: &str) -> String {
+    let mut h = Sha256::new();
+    for x in [cfg.api_base_url.trim(), cfg.api_model.trim(), part] {
+        h.update(x.as_bytes());
+        h.update([0u8]);
+    }
+    h.finalize()
+        .iter()
+        .take(16)
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// One part, directed by the model, retried when the answer is broken or
+/// leaves out too much. `Ok(None)` after `DIRECT_ATTEMPTS` failures.
+async fn direct_part(
+    cfg: &AppConfig,
+    known: &str,
+    part: &str,
+    index: usize,
+    total: usize,
+) -> Result<Option<DirectedPart>, String> {
+    let mut last = String::new();
+    for attempt in 0..DIRECT_ATTEMPTS {
+        if DIRECT_CANCEL.load(Ordering::SeqCst) {
+            return Err("Cancelled.".to_string());
+        }
+        if attempt > 0 {
+            tokio::time::sleep(std::time::Duration::from_secs(2 * attempt as u64)).await;
+        }
+        let answer = match llm::direct_script_part(cfg, known, part, index, total).await {
+            Ok(a) => a,
+            Err(e) => {
+                last = e;
+                continue;
+            }
+        };
+        match parse_directed(&answer) {
+            Ok(d) if coverage(part, &d.segments) >= MIN_COVERAGE => return Ok(Some(d)),
+            Ok(d) => {
+                last = format!(
+                    "The model left out text ({:.0} % kept).",
+                    coverage(part, &d.segments) * 100.0
+                )
+            }
+            Err(e) => last = e,
+        }
+    }
+    eprintln!("voxmd: part {index}/{total} falls back to the plain split: {last}");
+    Ok(None)
+}
+
 /// Stage directions by the configured LLM, part by part. `on_part(k, n)`
-/// reports progress.
+/// reports progress. With `cache` set, finished parts are kept there until the
+/// whole script is made. A part the model cannot direct is split plainly
+/// instead of failing the text (counted in `plain_parts`).
 pub async fn llm_script(
     cfg: &AppConfig,
     text: &str,
+    cache: Option<&Path>,
     on_part: impl Fn(usize, usize),
 ) -> Result<VoiceScript, String> {
     let parts = split_parts(text, DIRECT_PART_CHARS);
@@ -356,11 +509,39 @@ pub async fn llm_script(
     let mut speakers: Vec<Speaker> = Vec::new();
     let mut segments: Vec<Segment> = Vec::new();
     let mut language: Option<String> = None;
+    let mut plain_parts = 0usize;
+    if let Some(dir) = cache {
+        let _ = std::fs::create_dir_all(dir);
+    }
     for (i, part) in parts.iter().enumerate() {
+        if DIRECT_CANCEL.load(Ordering::SeqCst) {
+            return Err("Cancelled.".to_string());
+        }
         on_part(i + 1, total);
-        let known = serde_json::to_string(&speakers).map_err(|e| e.to_string())?;
-        let answer = llm::direct_script_part(cfg, &known, part, i + 1, total).await?;
-        let directed = parse_directed(&answer)?;
+        let file = cache.map(|d| d.join(format!("{}.json", part_key(cfg, part))));
+        let cached: Option<DirectedPart> = file
+            .as_ref()
+            .and_then(|f| std::fs::read(f).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok());
+        let directed = match cached {
+            Some(d) => Some(d),
+            None => {
+                let known = serde_json::to_string(&speakers).map_err(|e| e.to_string())?;
+                let d = direct_part(cfg, &known, part, i + 1, total).await?;
+                if let (Some(d), Some(f)) = (&d, &file) {
+                    if let Ok(json) = serde_json::to_vec(d) {
+                        let _ = std::fs::write(f, json);
+                    }
+                }
+                d
+            }
+        };
+        let Some(directed) = directed else {
+            plain_parts += 1;
+            let lang = language.clone().unwrap_or_else(auto);
+            segments.extend(plain_part(part, &lang, &mut speakers));
+            continue;
+        };
         if language.is_none() {
             language = directed.language.filter(|l| !l.trim().is_empty());
         }
@@ -391,6 +572,9 @@ pub async fn llm_script(
     if segments.is_empty() {
         return Err("The model returned no segments.".to_string());
     }
+    if let Some(dir) = cache {
+        let _ = std::fs::remove_dir_all(dir);
+    }
     Ok(VoiceScript {
         version: 1,
         language: language.unwrap_or_else(auto),
@@ -402,6 +586,7 @@ pub async fn llm_script(
         provider: String::new(),
         output_file: None,
         made_by: "llm".to_string(),
+        plain_parts,
     })
 }
 
@@ -577,13 +762,20 @@ impl Drop for SlotGuard {
     }
 }
 
-/// Builds the directions, reporting LLM parts as `voice_progress` (stage `analyze`).
+pub fn request_cancel_directions() {
+    DIRECT_CANCEL.store(true, Ordering::SeqCst);
+}
+
+/// Builds the directions, reporting LLM parts as `voice_progress` (stage
+/// `analyze`). `text_path` places the resume cache next to the text.
 pub async fn build_script(
     app: &AppHandle,
     cfg: &AppConfig,
     text: &str,
+    text_path: Option<&Path>,
     use_llm: bool,
 ) -> Result<VoiceScript, String> {
+    DIRECT_CANCEL.store(false, Ordering::SeqCst);
     let lang_hint = if cfg.language.trim().is_empty() {
         "auto".to_string()
     } else {
@@ -593,7 +785,8 @@ pub async fn build_script(
         return Ok(plain_script(text, &lang_hint));
     }
     let app = app.clone();
-    llm_script(cfg, text, move |k, n| {
+    let cache = text_path.map(directions_cache);
+    llm_script(cfg, text, cache.as_deref(), move |k, n| {
         let _ = app.emit(
             "voice_progress",
             Progress {
@@ -653,47 +846,62 @@ async fn run_inner(
     };
     emit(0, "Starting…".to_string());
 
+    // Every piece in order, with the pause that precedes it. Fetched
+    // SPEAK_CONCURRENCY at a time, written in order as they arrive, straight
+    // to disk: hours of audio never sit in memory as one buffer.
     let n_segments = planned.len();
-    let mut audio: Vec<u8> = Vec::new();
-    let mut format: Option<mp3::FrameInfo> = None;
+    let mut jobs: Vec<(usize, &Piece, u32)> = Vec::new();
     let mut pending_pause = LEAD_IN_MS;
     for (si, (pieces, pause)) in planned.iter().enumerate() {
         for piece in pieces {
-            if CANCEL.load(Ordering::SeqCst) {
-                return Err("Cancelled.".to_string());
-            }
-            let file = cache.join(format!(
-                "{}.mp3",
-                cache_key(&provider, &script.language, piece)
-            ));
-            let bytes = match std::fs::read(&file) {
-                Ok(b) if !b.is_empty() => b,
-                _ => {
-                    let b =
-                        synthesize_with_retry(&provider, &http, piece, &script.language).await?;
-                    let tmp = file.with_extension("tmp");
-                    std::fs::write(&tmp, &b).map_err(|e| e.to_string())?;
-                    std::fs::rename(&tmp, &file).map_err(|e| e.to_string())?;
-                    b
-                }
-            };
-            let (frames, info) = mp3::audio_frames(&bytes);
-            if format.is_none() {
-                format = info;
-            }
-            if let Some(f) = &format {
-                audio.extend(mp3::silence(f, pending_pause));
-            }
+            jobs.push((si, piece, pending_pause));
             pending_pause = 0;
-            audio.extend_from_slice(frames);
-            done += piece.text.chars().count();
-            emit(done, format!("Segment {} of {n_segments}", si + 1));
         }
         pending_pause = *pause;
     }
 
     let tmp = output.with_extension("mp3.part");
-    std::fs::write(&tmp, &audio).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    let result = async {
+        let file = std::fs::File::create(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        let mut out = std::io::BufWriter::new(file);
+        let language = script.language.clone();
+        let fetches: Vec<_> = jobs
+            .iter()
+            .map(|(_, piece, _)| {
+                let file = cache.join(format!("{}.mp3", cache_key(&provider, &language, piece)));
+                fetch_piece(&provider, &http, file, (*piece).clone(), language.clone())
+            })
+            .collect();
+        let mut stream = futures::stream::iter(fetches).buffered(SPEAK_CONCURRENCY);
+        let mut format: Option<mp3::FrameInfo> = None;
+        for (si, piece, pause) in &jobs {
+            if CANCEL.load(Ordering::SeqCst) {
+                return Err("Cancelled.".to_string());
+            }
+            let bytes = stream
+                .next()
+                .await
+                .ok_or_else(|| "Narration stopped early.".to_string())??;
+            let (frames, info) = mp3::audio_frames(&bytes);
+            if format.is_none() {
+                format = info;
+            }
+            if let Some(f) = &format {
+                out.write_all(&mp3::silence(f, *pause))
+                    .map_err(|e| e.to_string())?;
+            }
+            out.write_all(frames).map_err(|e| e.to_string())?;
+            done += piece.text.chars().count();
+            emit(done, format!("Segment {} of {n_segments}", si + 1));
+        }
+        out.flush().map_err(|e| e.to_string())?;
+        Ok::<(), String>(())
+    }
+    .await;
+    if let Err(e) = result {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
     std::fs::rename(&tmp, &output).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         format!("{}: {e}", output.display())
@@ -707,25 +915,70 @@ async fn run_inner(
     Ok(output)
 }
 
-/// One retry after a short wait for rate limits and server errors; client
-/// errors (bad key, unknown voice) fail at once.
+/// A piece from the cache, or spoken and then cached.
+async fn fetch_piece(
+    provider: &Provider,
+    http: &reqwest::Client,
+    file: PathBuf,
+    piece: Piece,
+    language: String,
+) -> Result<Vec<u8>, String> {
+    if let Ok(b) = std::fs::read(&file) {
+        if !b.is_empty() {
+            return Ok(b);
+        }
+    }
+    let b = synthesize_with_retry(provider, http, &piece, &language).await?;
+    let part = file.with_extension("tmp");
+    std::fs::write(&part, &b).map_err(|e| e.to_string())?;
+    std::fs::rename(&part, &file).map_err(|e| e.to_string())?;
+    Ok(b)
+}
+
+/// Whether a failed request is worth another try: rate limits, timeouts,
+/// server errors and network trouble are; other client errors (bad key,
+/// unknown voice, text rejected) are not.
+fn retryable(error: &str) -> bool {
+    match error.find("HTTP ") {
+        Some(i) => {
+            let code = &error[i + 5..];
+            code.starts_with("429") || code.starts_with("408") || code.starts_with('5')
+        }
+        None => true,
+    }
+}
+
+/// Up to `SPEAK_ATTEMPTS` tries with growing waits (2, 5, 10, 20, 40 s), so a
+/// run over several hours survives a dropped connection or a busy provider.
+/// The waits notice a cancel within a quarter second.
 async fn synthesize_with_retry(
     provider: &Provider,
     http: &reqwest::Client,
     piece: &Piece,
     language: &str,
 ) -> Result<Vec<u8>, String> {
-    match provider
-        .synthesize(http, &piece.voice, &piece.text, language)
-        .await
-    {
-        Err(e) if e.contains("HTTP 429") || e.contains("HTTP 5") => {
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-            provider
-                .synthesize(http, &piece.voice, &piece.text, language)
-                .await
+    const WAITS_S: [u64; 5] = [2, 5, 10, 20, 40];
+    let mut attempt = 0;
+    loop {
+        if CANCEL.load(Ordering::SeqCst) {
+            return Err("Cancelled.".to_string());
         }
-        other => other,
+        match provider
+            .synthesize(http, &piece.voice, &piece.text, language)
+            .await
+        {
+            Err(e) if retryable(&e) && attempt + 1 < SPEAK_ATTEMPTS => {
+                let wait = WAITS_S[attempt.min(WAITS_S.len() - 1)];
+                attempt += 1;
+                for _ in 0..wait * 4 {
+                    if CANCEL.load(Ordering::SeqCst) {
+                        return Err("Cancelled.".to_string());
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                }
+            }
+            other => return other,
+        }
     }
 }
 
@@ -823,6 +1076,71 @@ mod tests {
         let ours = dir.join("Folge.mp3").display().to_string();
         assert_eq!(output_path(&text, Some(&ours)), dir.join("Folge.mp3"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn seg(speaker: &str, text: &str) -> Segment {
+        Segment {
+            speaker: speaker.into(),
+            text: text.into(),
+            tags: Vec::new(),
+            pause_after_ms: 400,
+        }
+    }
+
+    #[test]
+    fn coverage_ignores_labels_and_timestamps_but_catches_dropped_text() {
+        let part =
+            "[00:00:01] **Anna:** Guten Morgen, wie geht es dir?\n[00:00:04] **Ben:** Gut, danke.";
+        let full = [
+            seg("A", "Guten Morgen, wie geht es dir?"),
+            seg("B", "Gut, danke."),
+        ];
+        assert!((coverage(part, &full) - 1.0).abs() < 1e-9);
+        let short = [seg("A", "Guten Morgen.")];
+        assert!(coverage(part, &short) < MIN_COVERAGE);
+        assert_eq!(coverage("", &short), 1.0);
+    }
+
+    #[test]
+    fn only_transient_errors_are_retried() {
+        assert!(retryable(
+            "ElevenLabs: HTTP 429 too_many_concurrent_requests"
+        ));
+        assert!(retryable("xAI: HTTP 503 overloaded"));
+        assert!(retryable("ElevenLabs: HTTP 408 timeout"));
+        assert!(retryable("ElevenLabs: error sending request for url"));
+        assert!(!retryable("ElevenLabs: HTTP 401 invalid_api_key"));
+        assert!(!retryable("ElevenLabs: HTTP 422 voice not found"));
+    }
+
+    #[test]
+    fn a_plain_fallback_part_reuses_known_speakers() {
+        let mut speakers = vec![Speaker {
+            id: "S1".into(),
+            name: "Anna".into(),
+            description: "Host".into(),
+            voice_id: Some("v1".into()),
+            voice_name: None,
+        }];
+        let segs = plain_part("**Anna:** Hallo.\n**Ben:** Hi.", "de", &mut speakers);
+        assert_eq!(segs[0].speaker, "S1");
+        assert_eq!(speakers.len(), 2);
+        assert_eq!(segs[1].speaker, speakers[1].id);
+        assert_ne!(speakers[1].id, "S1");
+        // Unlabelled prose goes to the first speaker rather than a new narrator.
+        let prose = plain_part("Einfach ein Absatz.", "de", &mut speakers);
+        assert_eq!(prose[0].speaker, "S1");
+        assert_eq!(speakers.len(), 2);
+    }
+
+    #[test]
+    fn a_long_text_splits_into_parts_within_the_limit() {
+        let line = "**Speaker 1:** ".to_string() + &"Ein Satz mit Inhalt. ".repeat(20);
+        let text = vec![line; 2000].join("\n");
+        let parts = split_parts(&text, DIRECT_PART_CHARS);
+        assert!(parts.len() > 50);
+        assert!(parts.iter().all(|p| p.len() <= DIRECT_PART_CHARS));
+        assert_eq!(parts.join("\n"), text);
     }
 
     #[test]
