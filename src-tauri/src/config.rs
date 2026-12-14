@@ -59,6 +59,18 @@ pub struct AppConfig {
     /// Last used output folder for podcast episode Markdown files (frontend convenience).
     #[serde(default)]
     pub podcast_output_dir: String,
+    /// Narration provider: `elevenlabs` (default) or `xai`.
+    #[serde(default = "default_tts_provider")]
+    pub tts_provider: String,
+    #[serde(default)]
+    pub elevenlabs_api_key: String,
+    /// ElevenLabs model id; audio tags only work on `eleven_v3` / `eleven_v4`.
+    #[serde(default = "default_elevenlabs_model")]
+    pub elevenlabs_model: String,
+    /// xAI key for narration. Empty = reuse the summary key when the summary
+    /// provider is xAI too (see `xai_tts_key`).
+    #[serde(default)]
+    pub xai_api_key: String,
 }
 
 fn default_true() -> bool {
@@ -79,6 +91,14 @@ fn default_llm_provider() -> String {
 
 fn default_dictation_model() -> String {
     "small".to_string()
+}
+
+fn default_tts_provider() -> String {
+    "elevenlabs".to_string()
+}
+
+fn default_elevenlabs_model() -> String {
+    "eleven_v4".to_string()
 }
 
 fn default_ui_language() -> String {
@@ -157,6 +177,10 @@ impl Default for AppConfig {
             microphone_name: String::new(),
             ui_language: default_ui_language(),
             podcast_output_dir: String::new(),
+            tts_provider: default_tts_provider(),
+            elevenlabs_api_key: String::new(),
+            elevenlabs_model: default_elevenlabs_model(),
+            xai_api_key: String::new(),
         }
     }
 }
@@ -184,6 +208,19 @@ impl AppConfig {
     /// providers where leaving the key blank is the normal setup.
     pub fn endpoint_is_local(&self) -> bool {
         is_local_endpoint(&self.api_base_url)
+    }
+
+    /// The xAI key for narration: its own field, or the summary key when the
+    /// summary already talks to xAI — one key, not two, for the same account.
+    pub fn xai_tts_key(&self) -> String {
+        let own = self.xai_api_key.trim();
+        if !own.is_empty() {
+            return own.to_string();
+        }
+        if self.llm_provider == "xai" {
+            return self.api_key.trim().to_string();
+        }
+        String::new()
     }
 
     /// 0 = automatic; otherwise the exact speaker count, clamped to [`MAX_SPEAKERS_CAP`].

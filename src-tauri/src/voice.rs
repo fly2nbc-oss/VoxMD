@@ -1,0 +1,842 @@
+//! Narration ("Vertonen"): text in, MP3 out.
+//!
+//! Two steps, like the ReVox prototype:
+//! 1. **Stage directions** (`build_script`): who speaks which passage and how
+//!    (tags, pauses). With an LLM configured it directs; without one, a
+//!    labelled VoxMD transcript or plain paragraphs are split deterministically.
+//!    The result is saved next to the text as `<stem>.voxmd-voice.json`, so
+//!    step 2 can be repeated or edited without a new analysis.
+//! 2. **Voicing** (`run`): each segment is spoken by its speaker's voice, in
+//!    pieces of at most `tts::MAX_CHARS_PER_REQUEST` characters. Finished pieces
+//!    are cached in a hidden folder next to the output, keyed by provider,
+//!    voice, language and text, so a cancelled or failed run resumes without
+//!    paying twice. The pieces are joined frame by frame (`mp3.rs`) with silent
+//!    frames for the pauses; the cache is removed after success.
+//!
+//! The output never overwrites a file VoxMD did not write: `<stem>.mp3` when it
+//! is free (or is the file a previous run recorded in the script), otherwise
+//! `<stem> (VoxMD).mp3`. A local recording and its transcript often share a
+//! stem, and the original audio must never be replaced by its narration.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Emitter};
+
+use crate::config::AppConfig;
+use crate::llm;
+use crate::mp3;
+use crate::tts::{self, Provider};
+
+static VOICING: AtomicBool = AtomicBool::new(false);
+static CANCEL: AtomicBool = AtomicBool::new(false);
+
+const SCRIPT_SUFFIX: &str = ".voxmd-voice.json";
+/// Characters per LLM call for the directions. The answer repeats the text
+/// verbatim plus JSON, so it is about twice the input in tokens.
+const DIRECT_PART_CHARS: usize = 12_000;
+const LEAD_IN_MS: u32 = 300;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Speaker {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub voice_id: Option<String>,
+    #[serde(default)]
+    pub voice_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Segment {
+    pub speaker: String,
+    pub text: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default = "default_pause")]
+    pub pause_after_ms: u32,
+}
+
+fn default_pause() -> u32 {
+    400
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceScript {
+    #[serde(default = "one")]
+    pub version: u32,
+    /// ISO 639-1 or `auto`.
+    #[serde(default = "auto")]
+    pub language: String,
+    pub speakers: Vec<Speaker>,
+    pub segments: Vec<Segment>,
+    /// `single`: every segment in `single_voice_id`; `perSpeaker`: each speaker's voice.
+    #[serde(default = "per_speaker")]
+    pub voice_mode: String,
+    #[serde(default)]
+    pub single_voice_id: Option<String>,
+    #[serde(default)]
+    pub single_voice_name: Option<String>,
+    /// Provider the voice ids belong to (`elevenlabs` / `xai`).
+    #[serde(default)]
+    pub provider: String,
+    /// The file a previous run wrote; it may be overwritten by the next one.
+    #[serde(default)]
+    pub output_file: Option<String>,
+    /// `llm` or `plain`: how the directions were made.
+    #[serde(default)]
+    pub made_by: String,
+}
+
+fn one() -> u32 {
+    1
+}
+fn auto() -> String {
+    "auto".to_string()
+}
+fn per_speaker() -> String {
+    "perSpeaker".to_string()
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenedText {
+    pub path: String,
+    pub title: String,
+    pub text: String,
+    pub chars: usize,
+    pub script: Option<VoiceScript>,
+    pub script_path: String,
+}
+
+pub fn script_path_for(text_path: &Path) -> PathBuf {
+    let stem = text_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("text");
+    text_path.with_file_name(format!("{stem}{SCRIPT_SUFFIX}"))
+}
+
+/// Reads a text and the directions saved next to it, if any.
+pub fn open_text(path: &Path) -> Result<OpenedText, String> {
+    let raw = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = narration_text(&raw);
+    if text.trim().is_empty() {
+        return Err("The file contains no text to narrate.".to_string());
+    }
+    let script_path = script_path_for(path);
+    let script = std::fs::read_to_string(&script_path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<VoiceScript>(&s).ok());
+    let title = title_of(&raw).unwrap_or_else(|| {
+        path.file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_string()
+    });
+    Ok(OpenedText {
+        path: path.display().to_string(),
+        title,
+        chars: text.chars().count(),
+        text,
+        script,
+        script_path: script_path.display().to_string(),
+    })
+}
+
+pub fn save_script(text_path: &Path, script: &VoiceScript) -> Result<String, String> {
+    let path = script_path_for(text_path);
+    let json = serde_json::to_string_pretty(script).map_err(|e| e.to_string())?;
+    std::fs::write(&path, json).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(path.display().to_string())
+}
+
+fn title_of(raw: &str) -> Option<String> {
+    raw.lines()
+        .find_map(|l| l.strip_prefix("# "))
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+}
+
+/// The part of a file that is read aloud.
+///
+/// A VoxMD Markdown file narrates its transcript (`## Transcript` to the end)
+/// when it has one; anything else is read as a whole. Timestamps are removed,
+/// speaker labels kept (the directions need them).
+pub fn narration_text(raw: &str) -> String {
+    let body = match raw.find("\n## Transcript") {
+        Some(i) => {
+            let rest = &raw[i + 1..];
+            rest.split_once('\n').map(|x| x.1).unwrap_or("")
+        }
+        None => raw,
+    };
+    body.lines()
+        .map(|l| strip_timestamp(l.trim_end()))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string()
+}
+
+fn strip_timestamp(line: &str) -> &str {
+    let t = line.trim_start();
+    let b = t.as_bytes();
+    // [HH:MM:SS] or [MM:SS]
+    if b.first() == Some(&b'[') {
+        if let Some(end) = t.find(']') {
+            let inner = &t[1..end];
+            if !inner.is_empty() && inner.chars().all(|c| c.is_ascii_digit() || c == ':') {
+                return t[end + 1..].trim_start();
+            }
+        }
+    }
+    line
+}
+
+/// `**Speaker 2:** text` → (`Speaker 2`, `text`).
+fn speaker_label(line: &str) -> Option<(&str, &str)> {
+    let rest = line.strip_prefix("**")?;
+    let end = rest.find(":**")?;
+    let name = rest[..end].trim();
+    if name.is_empty() || name.len() > 40 {
+        return None;
+    }
+    Some((name, rest[end + 3..].trim_start()))
+}
+
+/// Directions without an LLM: labelled lines keep their speakers; plain text
+/// is one narrator, a segment per paragraph, headings with a longer pause.
+pub fn plain_script(text: &str, language: &str) -> VoiceScript {
+    let mut speakers: Vec<Speaker> = Vec::new();
+    let mut segments: Vec<Segment> = Vec::new();
+    let id_for = |name: &str, speakers: &mut Vec<Speaker>| -> String {
+        if let Some(s) = speakers.iter().find(|s| s.name == name) {
+            return s.id.clone();
+        }
+        let id = format!("S{}", speakers.len() + 1);
+        speakers.push(Speaker {
+            id: id.clone(),
+            name: name.to_string(),
+            description: String::new(),
+            voice_id: None,
+            voice_name: None,
+        });
+        id
+    };
+    let mut current: Option<String> = None;
+    let mut buf = String::new();
+
+    let flush =
+        |speaker: &Option<String>, buf: &mut String, pause: u32, segs: &mut Vec<Segment>| {
+            let text = buf.trim();
+            if let (Some(sp), false) = (speaker, text.is_empty()) {
+                segs.push(Segment {
+                    speaker: sp.clone(),
+                    text: text.to_string(),
+                    tags: Vec::new(),
+                    pause_after_ms: pause,
+                });
+            }
+            buf.clear();
+        };
+
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            flush(&current, &mut buf, 400, &mut segments);
+            continue;
+        }
+        if let Some((name, rest)) = speaker_label(line) {
+            let id = id_for(name, &mut speakers);
+            if current.as_deref() != Some(id.as_str()) {
+                flush(&current, &mut buf, 600, &mut segments);
+                current = Some(id);
+            }
+            push_text(&mut buf, rest);
+            continue;
+        }
+        if let Some(heading) = line.strip_prefix('#') {
+            flush(&current, &mut buf, 400, &mut segments);
+            let id = current
+                .clone()
+                .unwrap_or_else(|| id_for("Narrator", &mut speakers));
+            current = Some(id);
+            buf.push_str(heading.trim_start_matches('#').trim());
+            flush(&current, &mut buf, 1000, &mut segments);
+            continue;
+        }
+        if current.is_none() {
+            current = Some(id_for("Narrator", &mut speakers));
+        }
+        let clean = line.trim_start_matches(['-', '*', '>', ' ']);
+        push_text(&mut buf, clean);
+        if buf.len() > 1500 {
+            flush(&current, &mut buf, 300, &mut segments);
+        }
+    }
+    flush(&current, &mut buf, 400, &mut segments);
+
+    VoiceScript {
+        version: 1,
+        language: language.to_string(),
+        speakers,
+        segments,
+        voice_mode: per_speaker(),
+        single_voice_id: None,
+        single_voice_name: None,
+        provider: String::new(),
+        output_file: None,
+        made_by: "plain".to_string(),
+    }
+}
+
+fn push_text(buf: &mut String, text: &str) {
+    if !buf.is_empty() {
+        buf.push(' ');
+    }
+    buf.push_str(text.replace("**", "").trim());
+}
+
+/// Splits at line boundaries into parts of at most `max` bytes (a line longer
+/// than that stays whole).
+fn split_parts(text: &str, max: usize) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut cur = String::new();
+    for line in text.lines() {
+        if !cur.is_empty() && cur.len() + line.len() + 1 > max {
+            parts.push(std::mem::take(&mut cur));
+        }
+        if !cur.is_empty() {
+            cur.push('\n');
+        }
+        cur.push_str(line);
+    }
+    if !cur.trim().is_empty() {
+        parts.push(cur);
+    }
+    parts
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DirectedPart {
+    #[serde(default)]
+    language: Option<String>,
+    #[serde(default)]
+    speakers: Vec<Speaker>,
+    #[serde(default)]
+    segments: Vec<Segment>,
+}
+
+/// The JSON object in a model answer, tolerating code fences and chatter.
+fn parse_directed(answer: &str) -> Result<DirectedPart, String> {
+    let start = answer.find('{').ok_or("The model returned no JSON.")?;
+    let end = answer.rfind('}').ok_or("The model returned no JSON.")?;
+    serde_json::from_str(&answer[start..=end])
+        .map_err(|e| format!("The model's directions are not valid JSON: {e}"))
+}
+
+/// Stage directions by the configured LLM, part by part. `on_part(k, n)`
+/// reports progress.
+pub async fn llm_script(
+    cfg: &AppConfig,
+    text: &str,
+    on_part: impl Fn(usize, usize),
+) -> Result<VoiceScript, String> {
+    let parts = split_parts(text, DIRECT_PART_CHARS);
+    let total = parts.len();
+    let mut speakers: Vec<Speaker> = Vec::new();
+    let mut segments: Vec<Segment> = Vec::new();
+    let mut language: Option<String> = None;
+    for (i, part) in parts.iter().enumerate() {
+        on_part(i + 1, total);
+        let known = serde_json::to_string(&speakers).map_err(|e| e.to_string())?;
+        let answer = llm::direct_script_part(cfg, &known, part, i + 1, total).await?;
+        let directed = parse_directed(&answer)?;
+        if language.is_none() {
+            language = directed.language.filter(|l| !l.trim().is_empty());
+        }
+        for sp in directed.speakers {
+            if !speakers.iter().any(|s| s.id == sp.id) {
+                speakers.push(sp);
+            }
+        }
+        segments.extend(
+            directed
+                .segments
+                .into_iter()
+                .filter(|s| !s.text.trim().is_empty()),
+        );
+    }
+    // A segment naming a speaker the model forgot to list still gets one.
+    for seg in &segments {
+        if !speakers.iter().any(|s| s.id == seg.speaker) {
+            speakers.push(Speaker {
+                id: seg.speaker.clone(),
+                name: seg.speaker.clone(),
+                description: String::new(),
+                voice_id: None,
+                voice_name: None,
+            });
+        }
+    }
+    if segments.is_empty() {
+        return Err("The model returned no segments.".to_string());
+    }
+    Ok(VoiceScript {
+        version: 1,
+        language: language.unwrap_or_else(auto),
+        speakers,
+        segments,
+        voice_mode: per_speaker(),
+        single_voice_id: None,
+        single_voice_name: None,
+        provider: String::new(),
+        output_file: None,
+        made_by: "llm".to_string(),
+    })
+}
+
+/// Pieces of at most `max` characters, cut at sentence ends, then commas,
+/// then spaces. Same rule as ReVox's `teile_text`.
+pub fn split_for_tts(text: &str, max: usize) -> Vec<String> {
+    let mut sentences: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let chars: Vec<char> = text.chars().collect();
+    for (i, &c) in chars.iter().enumerate() {
+        cur.push(c);
+        let next_is_space = chars.get(i + 1).is_none_or(|n| n.is_whitespace());
+        if matches!(c, '.' | '!' | '?') && next_is_space {
+            sentences.push(std::mem::take(&mut cur).trim().to_string());
+        }
+    }
+    if !cur.trim().is_empty() {
+        sentences.push(cur.trim().to_string());
+    }
+    let mut pieces: Vec<String> = Vec::new();
+    for mut s in sentences {
+        while s.chars().count() > max {
+            let head: String = s.chars().take(max).collect();
+            let cut = head
+                .rfind(", ")
+                .map(|i| i + 1)
+                .or_else(|| head.rfind(' '))
+                .filter(|&i| i > 0)
+                .unwrap_or(head.len());
+            pieces.push(s[..cut].trim().to_string());
+            s = s[cut..].trim().to_string();
+        }
+        if !s.is_empty() {
+            pieces.push(s);
+        }
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut acc = String::new();
+    for p in pieces {
+        if !acc.is_empty() && acc.chars().count() + p.chars().count() + 1 > max {
+            out.push(std::mem::take(&mut acc));
+        }
+        if !acc.is_empty() {
+            acc.push(' ');
+        }
+        acc.push_str(&p);
+    }
+    if !acc.is_empty() {
+        out.push(acc);
+    }
+    out
+}
+
+/// One request's worth of text with its voice.
+#[derive(Debug, Clone, PartialEq)]
+struct Piece {
+    voice: String,
+    text: String,
+}
+
+/// Turns the script into requests, plus the pause after each segment. Fails
+/// with the speaker's name when a voice is missing.
+fn plan(script: &VoiceScript, provider: &Provider) -> Result<Vec<(Vec<Piece>, u32)>, String> {
+    let single = script.voice_mode == "single";
+    let mut out = Vec::with_capacity(script.segments.len());
+    for seg in &script.segments {
+        let voice = if single {
+            script.single_voice_id.clone()
+        } else {
+            script
+                .speakers
+                .iter()
+                .find(|s| s.id == seg.speaker)
+                .and_then(|s| s.voice_id.clone())
+        };
+        let voice = voice.filter(|v| !v.trim().is_empty()).ok_or_else(|| {
+            if single {
+                "Choose a voice first.".to_string()
+            } else {
+                let name = script
+                    .speakers
+                    .iter()
+                    .find(|s| s.id == seg.speaker)
+                    .map(|s| s.name.clone())
+                    .unwrap_or_else(|| seg.speaker.clone());
+                format!("No voice chosen for {name}.")
+            }
+        })?;
+        let text = seg.text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let pieces = split_for_tts(text, tts::MAX_CHARS_PER_REQUEST)
+            .into_iter()
+            .map(|t| Piece {
+                voice: voice.clone(),
+                text: provider.apply_tags(&seg.tags, &t),
+            })
+            .collect();
+        out.push((pieces, seg.pause_after_ms.min(10_000)));
+    }
+    if out.is_empty() {
+        return Err("The script has no text.".to_string());
+    }
+    Ok(out)
+}
+
+/// Where the narration goes; see the module comment for the rule.
+pub fn output_path(text_path: &Path, recorded: Option<&str>) -> PathBuf {
+    let stem = text_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("narration");
+    let plain = text_path.with_file_name(format!("{stem}.mp3"));
+    let ours = text_path.with_file_name(format!("{stem} (VoxMD).mp3"));
+    let recorded = recorded.map(PathBuf::from);
+    if recorded.as_deref() == Some(plain.as_path()) || !plain.exists() {
+        plain
+    } else {
+        ours
+    }
+}
+
+fn cache_dir(output: &Path) -> PathBuf {
+    let stem = output.file_stem().and_then(|s| s.to_str()).unwrap_or("x");
+    output.with_file_name(format!(".{stem}.voxmd-parts"))
+}
+
+fn cache_key(provider: &Provider, language: &str, piece: &Piece) -> String {
+    let mut h = Sha256::new();
+    for part in [provider.id().as_str(), language, &piece.voice, &piece.text] {
+        h.update(part.as_bytes());
+        h.update([0u8]);
+    }
+    h.finalize()
+        .iter()
+        .take(16)
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Progress {
+    stage: &'static str,
+    done: usize,
+    total: usize,
+    message: String,
+}
+
+pub fn is_voicing() -> bool {
+    VOICING.load(Ordering::SeqCst)
+}
+
+pub fn request_cancel() {
+    CANCEL.store(true, Ordering::SeqCst);
+}
+
+/// Claims the narration slot; `run` gives it back.
+pub fn begin() -> Result<(), String> {
+    VOICING
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .map_err(|_| "A narration is already running.".to_string())?;
+    CANCEL.store(false, Ordering::SeqCst);
+    Ok(())
+}
+
+struct SlotGuard;
+impl Drop for SlotGuard {
+    fn drop(&mut self) {
+        CANCEL.store(false, Ordering::SeqCst);
+        VOICING.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Builds the directions, reporting LLM parts as `voice_progress` (stage `analyze`).
+pub async fn build_script(
+    app: &AppHandle,
+    cfg: &AppConfig,
+    text: &str,
+    use_llm: bool,
+) -> Result<VoiceScript, String> {
+    let lang_hint = if cfg.language.trim().is_empty() {
+        "auto".to_string()
+    } else {
+        cfg.language.trim().to_string()
+    };
+    if !use_llm {
+        return Ok(plain_script(text, &lang_hint));
+    }
+    let app = app.clone();
+    llm_script(cfg, text, move |k, n| {
+        let _ = app.emit(
+            "voice_progress",
+            Progress {
+                stage: "analyze",
+                done: k.saturating_sub(1),
+                total: n,
+                message: format!("Directing part {k} of {n}…"),
+            },
+        );
+    })
+    .await
+}
+
+/// The narration run. Emits `voice_progress` (stage `speak`, characters done
+/// of total) and exactly one `voice_complete`.
+pub async fn run(app: AppHandle, cfg: AppConfig, text_path: PathBuf, mut script: VoiceScript) {
+    let _slot = SlotGuard;
+    let result = run_inner(&app, &cfg, &text_path, &mut script).await;
+    let cancelled = CANCEL.load(Ordering::SeqCst);
+    let payload = match &result {
+        Ok(out) => serde_json::json!({ "outputPath": out.display().to_string() }),
+        Err(e) if cancelled => serde_json::json!({ "cancelled": true, "error": e }),
+        Err(e) => serde_json::json!({ "error": e }),
+    };
+    let _ = app.emit("voice_complete", payload);
+}
+
+async fn run_inner(
+    app: &AppHandle,
+    cfg: &AppConfig,
+    text_path: &Path,
+    script: &mut VoiceScript,
+) -> Result<PathBuf, String> {
+    let provider = Provider::from_config(cfg)?;
+    let planned = plan(script, &provider)?;
+    let output = output_path(text_path, script.output_file.as_deref());
+    let cache = cache_dir(&output);
+    std::fs::create_dir_all(&cache).map_err(|e| format!("{}: {e}", cache.display()))?;
+    let http = tts::http_client()?;
+
+    let total: usize = planned
+        .iter()
+        .flat_map(|(p, _)| p)
+        .map(|p| p.text.chars().count())
+        .sum();
+    let mut done = 0usize;
+    let emit = |done: usize, message: String| {
+        let _ = app.emit(
+            "voice_progress",
+            Progress {
+                stage: "speak",
+                done,
+                total,
+                message,
+            },
+        );
+    };
+    emit(0, "Starting…".to_string());
+
+    let n_segments = planned.len();
+    let mut audio: Vec<u8> = Vec::new();
+    let mut format: Option<mp3::FrameInfo> = None;
+    let mut pending_pause = LEAD_IN_MS;
+    for (si, (pieces, pause)) in planned.iter().enumerate() {
+        for piece in pieces {
+            if CANCEL.load(Ordering::SeqCst) {
+                return Err("Cancelled.".to_string());
+            }
+            let file = cache.join(format!(
+                "{}.mp3",
+                cache_key(&provider, &script.language, piece)
+            ));
+            let bytes = match std::fs::read(&file) {
+                Ok(b) if !b.is_empty() => b,
+                _ => {
+                    let b =
+                        synthesize_with_retry(&provider, &http, piece, &script.language).await?;
+                    let tmp = file.with_extension("tmp");
+                    std::fs::write(&tmp, &b).map_err(|e| e.to_string())?;
+                    std::fs::rename(&tmp, &file).map_err(|e| e.to_string())?;
+                    b
+                }
+            };
+            let (frames, info) = mp3::audio_frames(&bytes);
+            if format.is_none() {
+                format = info;
+            }
+            if let Some(f) = &format {
+                audio.extend(mp3::silence(f, pending_pause));
+            }
+            pending_pause = 0;
+            audio.extend_from_slice(frames);
+            done += piece.text.chars().count();
+            emit(done, format!("Segment {} of {n_segments}", si + 1));
+        }
+        pending_pause = *pause;
+    }
+
+    let tmp = output.with_extension("mp3.part");
+    std::fs::write(&tmp, &audio).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, &output).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("{}: {e}", output.display())
+    })?;
+    let _ = std::fs::remove_dir_all(&cache);
+
+    // Remember the file, so the next run may overwrite it (and only it).
+    script.output_file = Some(output.display().to_string());
+    script.provider = cfg.tts_provider.clone();
+    let _ = save_script(text_path, script);
+    Ok(output)
+}
+
+/// One retry after a short wait for rate limits and server errors; client
+/// errors (bad key, unknown voice) fail at once.
+async fn synthesize_with_retry(
+    provider: &Provider,
+    http: &reqwest::Client,
+    piece: &Piece,
+    language: &str,
+) -> Result<Vec<u8>, String> {
+    match provider
+        .synthesize(http, &piece.voice, &piece.text, language)
+        .await
+    {
+        Err(e) if e.contains("HTTP 429") || e.contains("HTTP 5") => {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            provider
+                .synthesize(http, &piece.voice, &piece.text, language)
+                .await
+        }
+        other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn eleven() -> Provider {
+        Provider::ElevenLabs {
+            key: "k".into(),
+            model: "eleven_v4".into(),
+        }
+    }
+
+    #[test]
+    fn transcript_section_is_what_gets_narrated() {
+        let md = "# Title\n\n- Source: a.mp3\n\n## Summary\n\nStuff\n\n## Transcript\n\n[00:00:01] **Speaker 1:** Hallo.\n[00:00:04] **Speaker 2:** Hi!\n";
+        assert_eq!(
+            narration_text(md),
+            "**Speaker 1:** Hallo.\n**Speaker 2:** Hi!"
+        );
+        assert_eq!(narration_text("Just text.\n"), "Just text.");
+    }
+
+    #[test]
+    fn plain_script_keeps_labelled_speakers() {
+        let s = plain_script(
+            "**Speaker 1:** Hallo.\n**Speaker 1:** Wie geht's?\n**Speaker 2:** Gut.",
+            "de",
+        );
+        assert_eq!(s.speakers.len(), 2);
+        assert_eq!(s.segments.len(), 2);
+        assert_eq!(s.segments[0].text, "Hallo. Wie geht's?");
+        assert_eq!(s.segments[0].pause_after_ms, 600);
+        assert_eq!(s.segments[1].speaker, "S2");
+    }
+
+    #[test]
+    fn plain_script_reads_prose_with_one_narrator() {
+        let s = plain_script(
+            "# Kapitel 1\n\nErster Absatz.\nNoch eine Zeile.\n\nZweiter.",
+            "de",
+        );
+        assert_eq!(s.speakers.len(), 1);
+        let texts: Vec<_> = s.segments.iter().map(|x| x.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            ["Kapitel 1", "Erster Absatz. Noch eine Zeile.", "Zweiter."]
+        );
+        assert_eq!(s.segments[0].pause_after_ms, 1000);
+    }
+
+    #[test]
+    fn model_json_is_found_inside_fences() {
+        let answer = "```json\n{\"language\":\"de\",\"speakers\":[{\"id\":\"S1\",\"name\":\"Host\"}],\"segments\":[{\"speaker\":\"S1\",\"text\":\"Hallo.\",\"tags\":[\"calm\"],\"pauseAfterMs\":300}]}\n```";
+        let d = parse_directed(answer).unwrap();
+        assert_eq!(d.language.as_deref(), Some("de"));
+        assert_eq!(d.segments[0].tags, ["calm"]);
+        assert!(parse_directed("no json").is_err());
+    }
+
+    #[test]
+    fn tts_pieces_respect_the_limit_and_sentence_ends() {
+        let text = "Erster Satz. Zweiter Satz ist etwas länger. Dritter!";
+        let p = split_for_tts(text, 30);
+        assert!(p.iter().all(|x| x.chars().count() <= 30), "{p:?}");
+        assert_eq!(p.join(" "), text);
+        let long = "wort ".repeat(100);
+        assert!(split_for_tts(&long, 50)
+            .iter()
+            .all(|x| x.chars().count() <= 50));
+    }
+
+    #[test]
+    fn plan_names_the_speaker_without_a_voice() {
+        let mut s = plain_script("**Anna:** Hallo.\n**Ben:** Hi.", "de");
+        s.speakers[0].voice_id = Some("v1".into());
+        assert_eq!(plan(&s, &eleven()).unwrap_err(), "No voice chosen for Ben.");
+        s.voice_mode = "single".into();
+        s.single_voice_id = Some("v9".into());
+        let p = plan(&s, &eleven()).unwrap();
+        assert!(p
+            .iter()
+            .all(|(pieces, _)| pieces.iter().all(|x| x.voice == "v9")));
+    }
+
+    #[test]
+    fn output_never_replaces_a_foreign_file() {
+        let dir = std::env::temp_dir().join(format!("voxmd-voice-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = dir.join("Folge.md");
+        assert_eq!(output_path(&text, None), dir.join("Folge.mp3"));
+        std::fs::write(dir.join("Folge.mp3"), b"original").unwrap();
+        assert_eq!(output_path(&text, None), dir.join("Folge (VoxMD).mp3"));
+        let ours = dir.join("Folge.mp3").display().to_string();
+        assert_eq!(output_path(&text, Some(&ours)), dir.join("Folge.mp3"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cache_key_changes_with_voice_and_text() {
+        let p = eleven();
+        let a = Piece {
+            voice: "v1".into(),
+            text: "Hallo".into(),
+        };
+        let b = Piece {
+            voice: "v2".into(),
+            text: "Hallo".into(),
+        };
+        assert_ne!(cache_key(&p, "de", &a), cache_key(&p, "de", &b));
+        assert_eq!(cache_key(&p, "de", &a), cache_key(&p, "de", &a.clone()));
+    }
+}

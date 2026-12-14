@@ -760,6 +760,60 @@ pub async fn translate_text(cfg: &AppConfig, text: &str, target: &str) -> Result
     .await
 }
 
+/// Stage directions for narration: speakers, segments, tags and pauses as JSON.
+/// The text must come back verbatim — the model only decides *who* says each
+/// part and *how*, never what is said.
+fn director_system_prompt() -> &'static str {
+    r###"You prepare a text for narration by a text-to-speech engine. You are the director: you decide who speaks each passage and how it is delivered. You never change what is said.
+
+Return ONLY one JSON object, no code fences, no commentary:
+{"language": "<ISO 639-1 of the text>",
+ "speakers": [{"id": "S1", "name": "<short role or name>", "description": "<voice in a few words, e.g. calm older male narrator>"}],
+ "segments": [{"speaker": "S1", "text": "<verbatim text>", "tags": ["calm"], "pauseAfterMs": 400}]}
+
+Rules:
+1. Cover the WHOLE input in order. Each segment's "text" is copied verbatim from the input. Do not summarise, shorten, translate, reorder or add words.
+2. Remove only transcript scaffolding: timestamps like [00:01:23], speaker labels like **Speaker 2:**, Markdown symbols (#, *, >, list bullets). Headings stay as their own segment.
+3. Speakers: one per distinct voice. A labelled transcript keeps its speakers (Speaker 1 → S1, …) but give each a fitting name if the text reveals it (host, guest, a name). Plain prose is read by a single narrator; give a direct quotation its own speaker only when it clearly belongs to a different person.
+4. Reuse the ids of the speakers listed as already known. Add new speakers only for new voices.
+5. Segments: break at speaker changes, at headings and at paragraph ends; keep a segment under about 1500 characters.
+6. "tags": 0–2 delivery hints from exactly this list: calm, serious, excited, happy, sad, curious, sarcastic, whispers, slow, emphasis, laughs, sighs. Use them sparingly, only where the text calls for it. Empty list is normal.
+7. "pauseAfterMs": 300 within a speaker's flow, 600 at a speaker change, 1000 after a heading or a section end."###
+}
+
+/// One part of a text, directed. `known_speakers` is the JSON list of speakers
+/// earlier parts produced, so ids stay stable across parts. Returns the raw
+/// model answer; `voice.rs` parses it.
+pub async fn direct_script_part(
+    cfg: &AppConfig,
+    known_speakers: &str,
+    part: &str,
+    index: usize,
+    total: usize,
+) -> Result<String, String> {
+    if cfg.api_key.trim().is_empty() && !cfg.endpoint_is_local() {
+        return Err("API key missing.".to_string());
+    }
+    let client = make_client(cfg);
+    let mut user = String::new();
+    if total > 1 {
+        user.push_str(&format!("This is part {index} of {total} of one text.\n"));
+    }
+    user.push_str("Already known speakers: ");
+    user.push_str(known_speakers);
+    user.push_str("\n\nText:\n\n");
+    user.push_str(part);
+    call_llm(
+        &client,
+        &cfg.api_model,
+        SUMMARY_TEMPERATURE,
+        rewrite_max_tokens(part.len() * 2),
+        director_system_prompt(),
+        &user,
+    )
+    .await
+}
+
 fn api_base(cfg: &AppConfig) -> String {
     cfg.api_base_url.trim().trim_end_matches('/').to_string()
 }

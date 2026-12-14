@@ -5,11 +5,14 @@ mod dictation;
 mod llm;
 mod meta;
 mod model_download;
+mod mp3;
 mod onnx_runtime;
 mod paths;
 mod pipeline;
 mod podcast;
+mod tts;
 mod update;
+mod voice;
 mod vulkan_runtime;
 
 use config::AppConfig;
@@ -127,6 +130,94 @@ async fn improve_text(config: AppConfig, text: String) -> Result<String, String>
     llm::improve_text(&config, &text).await
 }
 
+/// Reads a text for narration plus directions saved next to it.
+#[tauri::command(async)]
+fn voice_open_text(path: String) -> Result<voice::OpenedText, String> {
+    voice::open_text(std::path::Path::new(&path))
+}
+
+/// Stage directions: by the LLM when `use_llm`, otherwise from the text's own
+/// structure (speaker labels, paragraphs).
+#[tauri::command]
+async fn voice_build_script(
+    app: tauri::AppHandle,
+    config: AppConfig,
+    text: String,
+    use_llm: bool,
+) -> Result<voice::VoiceScript, String> {
+    voice::build_script(&app, &config, &text, use_llm).await
+}
+
+#[tauri::command(async)]
+fn voice_save_script(path: String, script: voice::VoiceScript) -> Result<String, String> {
+    voice::save_script(std::path::Path::new(&path), &script)
+}
+
+#[tauri::command]
+async fn tts_list_voices(config: AppConfig) -> Result<Vec<tts::Voice>, String> {
+    let provider = tts::Provider::from_config(&config)?;
+    provider.list_voices(&tts::http_client()?).await
+}
+
+/// A voice sample as raw MP3 bytes (an `ArrayBuffer` on the JS side).
+#[tauri::command]
+async fn tts_preview(
+    config: AppConfig,
+    voice_id: String,
+    preview_url: Option<String>,
+    language: String,
+    sample_text: String,
+) -> Result<tauri::ipc::Response, String> {
+    let provider = tts::Provider::from_config(&config)?;
+    let bytes = provider
+        .preview(
+            &tts::http_client()?,
+            &voice_id,
+            preview_url.as_deref(),
+            &language,
+            &sample_text,
+        )
+        .await?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+async fn tts_verify_key(config: AppConfig) -> Result<String, String> {
+    let provider = tts::Provider::from_config(&config)?;
+    provider.verify(&tts::http_client()?).await
+}
+
+/// Starts a narration in the background; progress arrives as `voice_progress`,
+/// the end as one `voice_complete`.
+#[tauri::command]
+fn start_voicing(
+    app: tauri::AppHandle,
+    config: AppConfig,
+    path: String,
+    script: voice::VoiceScript,
+) -> Result<(), String> {
+    // Checked before claiming the slot, so a bad key fails here, synchronously.
+    tts::Provider::from_config(&config)?;
+    voice::begin()?;
+    tauri::async_runtime::spawn(voice::run(
+        app,
+        config,
+        std::path::PathBuf::from(path),
+        script,
+    ));
+    Ok(())
+}
+
+#[tauri::command]
+fn cancel_voicing() {
+    voice::request_cancel();
+}
+
+#[tauri::command]
+fn voicing_state() -> bool {
+    voice::is_voicing()
+}
+
 #[tauri::command]
 async fn translate_text(config: AppConfig, text: String, target: String) -> Result<String, String> {
     llm::translate_text(&config, &text, &target).await
@@ -226,6 +317,15 @@ pub fn run() {
             start_dictation,
             stop_dictation,
             dictation_state,
+            voice_open_text,
+            voice_build_script,
+            voice_save_script,
+            tts_list_voices,
+            tts_preview,
+            tts_verify_key,
+            start_voicing,
+            cancel_voicing,
+            voicing_state,
         ])
         .run(tauri::generate_context!())
         .expect("error while running VoxMD");
