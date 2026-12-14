@@ -58,6 +58,12 @@ keepawake = "0.6"
 # API keys go to the OS credential store (Windows Credential Manager, Secret
 # Service on Linux, Keychain on macOS). `crypto-rust` keeps OpenSSL out.
 keyring = { version = "3.6", features = ["windows-native", "sync-secret-service", "crypto-rust", "apple-native"] }
+# Settings export with a password: Argon2id derives the key, XChaCha20-Poly1305
+# seals the file. Pure Rust, no OpenSSL.
+argon2 = "0.5"
+chacha20poly1305 = "0.10"
+base64 = "0.22"
+getrandom = "0.2"
 cpal = "0.15"
 # `load-dynamic` on both: onnxruntime is fetched at runtime into the diarization
 # cache instead of being linked in — it was 18.7 MB of binary for a feature that

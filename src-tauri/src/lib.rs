@@ -12,6 +12,7 @@ mod paths;
 mod pipeline;
 mod podcast;
 mod secrets;
+mod settings_transfer;
 mod tts;
 mod update;
 mod voice;
@@ -183,6 +184,24 @@ async fn tts_preview(
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+/// Writes all settings (as the frontend assembled them) to `path`; with a
+/// non-empty password the file is encrypted. Argon2 runs here, hence `async`.
+#[tauri::command(async)]
+fn settings_export(
+    path: String,
+    settings: serde_json::Value,
+    password: String,
+) -> Result<(), String> {
+    settings_transfer::export_to(std::path::Path::new(&path), &settings, &password)
+}
+
+/// Reads a settings file written by `settings_export`. Fixed error codes:
+/// `PASSWORD_REQUIRED`, `WRONG_PASSWORD`, `NOT_A_SETTINGS_FILE`.
+#[tauri::command(async)]
+fn settings_import(path: String, password: String) -> Result<serde_json::Value, String> {
+    settings_transfer::import_from(std::path::Path::new(&path), &password)
+}
+
 /// Reads the API keys from the OS credential store. Blocking D-Bus / Win32
 /// calls, hence `async` (worker thread); may show an unlock prompt on Linux.
 #[tauri::command(async)]
@@ -312,6 +331,8 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::default().build())
         .invoke_handler(tauri::generate_handler![
             secrets_load,
+            settings_export,
+            settings_import,
             secrets_save,
             start_transcription,
             cancel_transcription,

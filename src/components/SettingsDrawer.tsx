@@ -54,6 +54,7 @@ import { LanguagePicker } from "./LanguagePicker";
 import { Modal } from "./Modal";
 import { NarrationSettings } from "./NarrationSettings";
 import { KeyStorageHint } from "./KeyStorageHint";
+import { SettingsTransfer } from "./SettingsTransfer";
 import type { KeyStorage } from "../lib/secrets";
 import { TranscriptionEngineSettings } from "./TranscriptionEngineSettings";
 import { providerLabel } from "../lib/tts";
@@ -107,6 +108,8 @@ interface Props {
   updates: Updates;
   /** Where the API keys are kept (credential store or settings file). */
   keyStorage: KeyStorage;
+  /** Saves imported settings at once (Settings ▸ About ▸ Transfer). */
+  onImportSettings: (config: AppConfig, theme: ThemeMode | null) => Promise<void>;
 }
 
 export function SettingsDrawer({
@@ -132,6 +135,7 @@ export function SettingsDrawer({
   onThemeChange,
   updates,
   keyStorage,
+  onImportSettings,
 }: Props) {
   const { t, tn } = useT();
   const set = <K extends keyof AppConfig>(key: K, value: AppConfig[K]) =>
@@ -919,6 +923,8 @@ export function SettingsDrawer({
             </button>
           </div>
         </div>
+
+        <SettingsTransfer config={config} themeMode={themeMode} onImport={onImportSettings} />
 
         <div className="credits">
           {CREDITS.map((group) => (

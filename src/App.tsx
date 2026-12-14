@@ -809,6 +809,10 @@ export default function App() {
             onThemeChange={setThemeMode}
             updates={updates}
             keyStorage={keyStorage}
+            onImportSettings={async (next, theme) => {
+              await persist(next);
+              if (theme) setThemeMode(theme);
+            }}
           />
         ) : null}
 

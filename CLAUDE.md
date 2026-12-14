@@ -118,6 +118,7 @@ UI layout (not all in the settings drawer):
 | `model_download.rs` | Whisper model presets, HF download into `~/.cache/voxmd/whisper/`, cache listing/clearing. |
 | `config.rs` | `AppConfig`, defaults, validation, summary-language resolution (`system` → OS locale → ISO 639-1). |
 | `secrets.rs` | API keys in the OS credential store (`keyring` 3: Windows Credential Manager, Linux Secret Service, macOS Keychain): `secrets_load` / `secrets_save`, an empty key deletes its entry. |
+| `settings_transfer.rs` | Settings export/import (`settings_export` / `settings_import`): the frontend builds the payload (`src/lib/settingsTransfer.ts`: config, `keysIncluded`, theme); with a password it is sealed (Argon2id params stored in the file and bounded on read, XChaCha20-Poly1305). UI-relevant failures are fixed codes `PASSWORD_REQUIRED` / `WRONG_PASSWORD` / `NOT_A_SETTINGS_FILE`, mapped by `transferErrorKey`. Import goes through `mergeConfig`, then `persist`. |
 | `update.rs` | The update check: one GET on `…/releases/latest`, only the redirect's `Location` is read (`version_in`). Whether and when to ask is the frontend's. |
 | `vulkan_runtime.rs` | Runtime Vulkan loader probe (`gpu_usable`); used by `vulkan_status`. |
 | `vulkan-stub/` | Static stub linked instead of system `libvulkan` so missing loader does not block process start. |
