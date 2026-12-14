@@ -455,6 +455,7 @@ export function SettingsDrawer({
                 ["shortcut.settings", "Ctrl + ,"],
                 ["shortcut.queue", "Ctrl + 1"],
                 ["shortcut.dictation", "Ctrl + 2"],
+                ["shortcut.voice", "Ctrl + 3"],
               ] as Array<[MessageKey, string]>
             ).map(([key, combo]) => (
               <div className="shortcut-row" key={combo}>
