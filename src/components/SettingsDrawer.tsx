@@ -11,6 +11,7 @@ import {
   Palette,
   Search,
   Sparkles,
+  Volume2,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -50,6 +51,8 @@ import type {
 } from "../types";
 import { LanguagePicker } from "./LanguagePicker";
 import { Modal } from "./Modal";
+import { NarrationSettings } from "./NarrationSettings";
+import { providerLabel } from "../lib/tts";
 
 const CUSTOM_MODEL = "__custom__";
 const GITHUB_URL = "https://github.com/fly2nbc-oss/VoxMD";
@@ -59,6 +62,7 @@ const TAB_ICON: Record<SettingsTab, typeof Sparkles> = {
   whisper: Languages,
   llm: Sparkles,
   dictation: Mic,
+  voice: Volume2,
   about: Info,
 };
 
@@ -67,6 +71,7 @@ const TAB_LABEL: Record<SettingsTab, MessageKey> = {
   whisper: "settings.tabWhisper",
   llm: "settings.tabLlm",
   dictation: "settings.tabDictation",
+  voice: "settings.tabNarrate",
   about: "settings.tabAbout",
 };
 
@@ -291,6 +296,10 @@ export function SettingsDrawer({
         return (
           modelInfos.find((m) => m.name === config.dictationModel)?.name ?? config.dictationModel
         );
+      case "voice":
+        return config.ttsProvider === "xai"
+          ? providerLabel("xai")
+          : `${providerLabel("elevenlabs")} · ${config.elevenlabsModel}`;
       default:
         return "";
     }
@@ -810,6 +819,8 @@ export function SettingsDrawer({
         </div>
       </>
     ),
+
+    voice: <NarrationSettings config={config} ring={ring} set={set} />,
 
     about: (
       <div className="about-panel">

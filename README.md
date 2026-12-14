@@ -36,17 +36,18 @@ Dark mode uses the same layout; theme preference is System / Light / Dark in Set
 
 ## Features
 
-- **Pipelined processing**: At most **one** Whisper transcription and **one** LLM job run at the same time (bounded queue). While the LLM works on file *n*, Whisper may transcribe file *n+1* — never more than one of each stage. Files and podcast episodes can be **appended while a batch is running**.
+- **Pipelined processing**: download, Whisper and the summary run as three independent stages, at most **one** file in each. While the LLM summarises file *n*, Whisper transcribes *n+1* and the next episode downloads; each stage takes the next file as soon as it is free. The queue page shows one card per running stage. Files and podcast episodes can be **appended while a batch is running**.
 - **Queue persistence**: Unfinished queue entries are saved with settings and restored on the next launch (completed exports are not kept).
 - **Podcast feeds**: Paste an RSS/Atom feed URL — VoxMD queues all episodes with audio enclosures. On **Start**, audio is downloaded into your chosen output folder (same basename as the Markdown). Recent feed URL + folder pairs are remembered (up to 10).
 - **Queue management**: Add audio via the file picker or **drag & drop**; checkbox selection with **Remove**; **Start** processes only selected entries when any are checked (otherwise the full queue).
 - **Configurable Markdown output** (toolbar toggles): **metadata**, **LLM summary**, and **transcript**. With the summary off, no API access is needed.
 - **Speaker labels** (optional): pyannote ONNX diarization after Whisper. Transcript lines become `[HH:MM:SS] **Speaker N:** text`.
+- **Narrate mode (Vertonen)**: turns a text or a VoxMD transcript (`.md` / `.txt`) back into one MP3. First the *stage directions* — who reads which passage, how, and the pauses — are made (by your summary LLM, or plainly per paragraph / per labelled speaker), saved next to the text as `<name>.voxmd-voice.json` and editable; then the text is spoken by **ElevenLabs** or **xAI Grok** with one voice for all or one per speaker. Voices have a sample button, the cost is estimated from the published prices before you start, finished parts are cached so a cancelled or failed run resumes without paying twice. Needs the provider's API key.
 - **Dictation mode**: live microphone transcription with a separate (usually smaller) Whisper model. With an API key, **Improve** and **Translate** rewrite the dictation text; keep or discard the suggestion.
 - **Progress**: Per-file **Status** badge plus **Details** (download / transcription / speakers / summary); footer shows overall queue progress and optional model-download progress.
 - **UI in English, German, French, Italian and Spanish** (or follow the system) with System / Light / Dark appearance, following the author's UI design system v2.0; **About** is the last entry in Settings; **delete-audio toggle** (trash) deletes audio after a successful export — Markdown is always kept.
 - **Update check, only if you agree**: VoxMD asks once whether it may look for a new version (*Settings ▸ About* switches it on or off). A newer version is named with a link to its page; nothing is downloaded or installed. See [Privacy](#privacy).
-- **Keyboard shortcuts**: F5 start / record, Esc cancel / stop, Ctrl+O files, Ctrl+, settings, Ctrl+1 queue, Ctrl+2 dictation (ignored while typing or a dialog is open).
+- **Keyboard shortcuts**: F5 start / record, Esc cancel / stop, Ctrl+O files, Ctrl+, settings, Ctrl+1 transcribe, Ctrl+2 dictation, Ctrl+3 narrate (ignored while typing or a dialog is open).
 - **Settings**: Summary (LLM) provider / API, Whisper model / language / GPU, prevent-sleep, speakers, dictation model / microphone, Appearance — persisted via `@tauri-apps/plugin-store`. Without an API key, the summary is skipped and VoxMD runs fully offline.
 - **Whisper models**: Preset names (e.g. `turbo`) download from Hugging Face into `~/.cache/voxmd/whisper/`; **Custom path…** + **Choose…** for a local `.bin` / `.gguf`.
 - **Audio formats**: MP3, M4A, MP4, WAV, OGG, FLAC, WebM, OPUS, MKA, MKV, AIFF, CAF (decoded via Symphonia). Containers Symphonia cannot demux (`.mov`, `.avi`, `.wmv`, `.mpeg`) stay unsupported.
@@ -65,14 +66,14 @@ Dark mode uses the same layout; theme preference is System / Light / Dark in Set
 
 ## Usage
 
-### Toolbar
+### Layout
 
 | Control | Description |
 |---|---|
-| Queue / Dictation | Mode switch (Ctrl+1 / Ctrl+2). A running batch and live dictation cannot overlap. |
-| Files / Podcast / Remove / Start | Queue management; Start uses the selection when any rows are checked (F5). Files and Podcast stay available during a run and append to it. |
-| Metadata / Summary / Transcript | Markdown sections to include (icons) |
-| Trash | When active (red): delete **audio** after a successful `.md` write (local files and podcast downloads). **Markdown is never deleted.** Default: off (keep audio) |
+| Sidebar: Transcribe / Dictation / Narrate | Mode switch (Ctrl+1 / Ctrl+2 / Ctrl+3), one colour per mode. A running batch and live dictation cannot overlap. Below: the active Whisper model, GPU/CPU and summary provider, and Settings. |
+| Files / Podcast / Remove / Start | Queue management in the page header; Start uses the selection when any rows are checked (F5). Files and Podcast stay available during a run and append to it. |
+| Output chips: Metadata / Summary / Transcript / Speakers | Markdown sections to include, and speaker labels |
+| Delete audio afterwards | When on (red): delete **audio** after a successful `.md` write (local files and podcast downloads). **Markdown is never deleted.** Default: off (keep audio) |
 | Settings | Settings drawer (Ctrl+,); About is its last entry |
 
 ### Settings (gear icon)
@@ -82,6 +83,7 @@ Dark mode uses the same layout; theme preference is System / Light / Dark in Set
 | **Summary (LLM)** | Provider, API key (+ Verify), base URL, model, summary language | Deepseek and OpenRouter fill the base URL; Custom leaves URL and model as free text. OpenRouter lists chat models for a dropdown. Used only when Summary is enabled in the toolbar. Base URL is the endpoint root (without `/chat/completions`). Summary language: System or ISO. |
 | **Transcription (Whisper)** | Model, language, Use GPU, prevent sleep, speaker labels | Preset or **Custom path…**. Language: Auto-detect (default) or ISO. GPU needs a Vulkan-capable build + loader. Prevent-sleep holds an idle-inhibit lock for a batch. Speaker labels download two ONNX models (~32 MB) into `~/.cache/voxmd/diarize/` on first use. |
 | **Dictation** | Model, default microphone | Separate Whisper weights for live capture. Smaller presets (e.g. `small`) keep memory next to a large batch model. |
+| **Narrate** | Provider (ElevenLabs / xAI Grok), API key (+ Verify), ElevenLabs model | Prices shown are estimates (December 2026). The xAI key falls back to the summary key when the summary also uses xAI. v4/v3 follow delivery hints such as *whispers*; Flash costs half and ignores them. |
 | **Appearance** | Theme (System / Light / Dark), interface language | Applied immediately. Shortcut list is shown here. |
 | **About** | Version, update check, credits | The update check is off until you agree; the switch and *Check now* apply immediately, without Save. |
 
@@ -174,6 +176,7 @@ VoxMD works on your computer. Your audio, transcripts and settings never leave i
 - **Update check, only if you agree:** the first time the window stands still VoxMD asks whether it may look for a new version; until you say yes it never does. Then it asks GitHub once a day which release is the latest — one request to `github.com/fly2nbc-oss/VoxMD/releases/latest`, whose redirect names the version, read from the `Location` header alone. Nothing about you, your computer or your files is sent; the request says only that it comes from "VoxMD". GitHub sees your IP address, as with any website. A newer version is only named; nothing is downloaded or installed. *Settings ▸ About* turns it on or off and checks on demand.
 - **Downloads you trigger:** Whisper models (Hugging Face), the speaker models and ONNX Runtime (on the first run with speaker labels), podcast feeds and episodes — only when you start them.
 - **The LLM you configure:** with an API key (or a local server such as Ollama), the transcript goes to *that* endpoint for the summary, **Improve** and **Translate**. Without a key nothing is sent.
+- **Narration, only when you start it:** in the Narrate mode the text you open is sent to the voice provider you chose (ElevenLabs or xAI), and the voice list and samples are fetched from it. With AI directions, the text also goes to your summary LLM. Transcription and dictation never use these services.
 - **Links you click:** the repository and the credits in *Settings ▸ About* open in your browser only on a click.
 
 ## Troubleshooting

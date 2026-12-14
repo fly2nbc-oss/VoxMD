@@ -13,6 +13,7 @@ export interface HotkeyHandlers {
   onOpenSettings: () => void;
   onQueueMode: () => void;
   onDictationMode: () => void;
+  onVoiceMode: () => void;
 }
 
 /** App-wide shortcuts. Modal Escape handlers run in capture first and win. */
@@ -58,6 +59,11 @@ export function useHotkeys(handlers: HotkeyHandlers, enabled = true) {
       if (ctrl && e.key === "2") {
         e.preventDefault();
         h.onDictationMode();
+        return;
+      }
+      if (ctrl && e.key === "3") {
+        e.preventDefault();
+        h.onVoiceMode();
       }
     };
     window.addEventListener("keydown", onKeyDown);

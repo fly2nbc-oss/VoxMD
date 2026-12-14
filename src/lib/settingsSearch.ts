@@ -2,7 +2,7 @@ import type { MessageKey } from "../i18n";
 import type { AppConfig } from "../types";
 
 /** Rail order, top to bottom. `about` is not a setting and sits apart. */
-export const SETTINGS_SECTIONS = ["appearance", "whisper", "llm", "dictation"] as const;
+export const SETTINGS_SECTIONS = ["appearance", "whisper", "llm", "dictation", "voice"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export type SettingsTab = SettingsSection | "about";
 
@@ -141,6 +141,38 @@ export const SETTINGS_INDEX: SettingIndexEntry[] = [
     label: "settings.dictationModel",
     hint: "search.dictationModelHint",
     keywords: "diktat dictation diktieren mikrofon microphone live modell model",
+  },
+  {
+    id: "ttsProvider",
+    section: "voice",
+    field: "ttsProvider",
+    label: "settings.ttsProvider",
+    hint: "search.ttsProviderHint",
+    keywords: "vertonen narrate tts sprachausgabe text to speech elevenlabs grok xai stimme voice anbieter provider",
+  },
+  {
+    id: "elevenlabsApiKey",
+    section: "voice",
+    field: "elevenlabsApiKey",
+    label: "settings.elevenlabsKey",
+    hint: "settings.ttsKeyHint",
+    keywords: "elevenlabs schlüssel schluessel key api token vertonen narrate",
+  },
+  {
+    id: "elevenlabsModel",
+    section: "voice",
+    field: "elevenlabsModel",
+    label: "settings.elevenlabsModel",
+    hint: "settings.elevenlabsModelHint",
+    keywords: "elevenlabs modell model v4 v3 flash multilingual",
+  },
+  {
+    id: "xaiApiKey",
+    section: "voice",
+    field: "xaiApiKey",
+    label: "settings.xaiKey",
+    hint: "settings.ttsKeyHint",
+    keywords: "xai grok schlüssel schluessel key api vertonen narrate",
   },
 ];
 

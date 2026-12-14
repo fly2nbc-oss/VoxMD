@@ -22,4 +22,8 @@ export const defaultConfig = (): AppConfig => ({
   uiLanguage: "system",
   podcastOutputDir: "",
   podcastRecents: [],
+  ttsProvider: "elevenlabs",
+  elevenlabsApiKey: "",
+  elevenlabsModel: "eleven_v4",
+  xaiApiKey: "",
 });

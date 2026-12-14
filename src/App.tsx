@@ -4,15 +4,17 @@ import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { FileAudio2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActiveJobs } from "./components/ActiveJobs";
-import { AppToolbar } from "./components/AppToolbar";
 import { DictationView } from "./components/DictationView";
 import { ErrorPanel } from "./components/ErrorPanel";
+import { ModeNav } from "./components/ModeNav";
 import { PodcastDialog } from "./components/PodcastDialog";
+import { QueueHeader, type OutputToggle } from "./components/QueueHeader";
 import { QueueTable } from "./components/QueueTable";
 import { SettingsDrawer } from "./components/SettingsDrawer";
 import { StatusBar } from "./components/StatusBar";
 import { UpdateNotice } from "./components/UpdateNotice";
 import { UpdateQuestion } from "./components/UpdateQuestion";
+import { VoiceView, type VoiceDoc } from "./components/VoiceView";
 import { defaultConfig } from "./defaults";
 import { useBatchEvents } from "./hooks/useBatchEvents";
 import { useConfigStore } from "./hooks/useConfigStore";
@@ -21,6 +23,7 @@ import { useHotkeys } from "./hooks/useHotkeys";
 import { useNativeDrop } from "./hooks/useNativeDrop";
 import { useTheme } from "./hooks/useTheme";
 import { useUpdates } from "./hooks/useUpdates";
+import { useVoiceEvents } from "./hooks/useVoiceEvents";
 import { I18nContext, useI18nValue } from "./i18n/I18nProvider";
 import { rememberPodcastRecent } from "./lib/configStore";
 import { summaryWouldRun } from "./lib/llmProviders";
@@ -76,6 +79,8 @@ export default function App() {
 
   const dictation = useDictationEvents(setStatusMsg);
   const dictating = dictation.running;
+  const voiceEvents = useVoiceEvents();
+  const [voiceDoc, setVoiceDoc] = useState<VoiceDoc | null>(null);
 
   const [items, setItems] = useState<QueueItem[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -295,7 +300,7 @@ export default function App() {
   const dragActive = useNativeDrop(addItems, setStatusMsg, t);
 
   const counts = useMemo(() => queueCounts(items, jobs), [items, jobs]);
-  // Up to two: the pipeline transcribes one file while summarising the previous.
+  // Up to three: download, Whisper and the summary each work on their own file.
   const running = useMemo(() => activeJobs(items, jobs), [items, jobs]);
 
   const pickFiles = async () => {
@@ -522,17 +527,15 @@ export default function App() {
       setStatusMsg(t("msg.stopBatchFirst"));
       return;
     }
-    if (next === "queue" && dictatingRef.current) {
+    if (next !== "dictation" && dictatingRef.current) {
       stopDictation();
     }
     setMode(next);
   };
 
-  const toggleMdOutput = (
-    key: "includeMeta" | "includeSummary" | "includeTranscript",
-  ) => {
+  const toggleOutput = (key: OutputToggle) => {
     const next = { ...config, [key]: !config[key] };
-    if (key !== "includeMeta") {
+    if (key === "includeSummary" || key === "includeTranscript") {
       if (!summaryWouldRun(next) && !next.includeTranscript) {
         setStatusMsg(
           next.includeSummary
@@ -608,11 +611,16 @@ export default function App() {
           else void startDictation();
           return;
         }
+        if (mode === "voice") return;
         if (!processingRef.current) void start();
       },
       onCancelOrStop: () => {
         if (dictatingRef.current) {
           stopDictation();
+          return;
+        }
+        if (mode === "voice") {
+          if (voiceEvents.running) void invoke("cancel_voicing");
           return;
         }
         if (processingRef.current) void cancelProcessing();
@@ -628,6 +636,7 @@ export default function App() {
       onOpenSettings: () => setSettingsOpen(true),
       onQueueMode: () => switchMode("queue"),
       onDictationMode: () => switchMode("dictation"),
+      onVoiceMode: () => switchMode("voice"),
     },
     !dialogOpen,
   );
@@ -635,29 +644,15 @@ export default function App() {
   return (
     <I18nContext.Provider value={i18n}>
       <div className="app-shell">
-        <AppToolbar
+        <ModeNav
           config={config}
-          storeReady={storeReady}
           mode={mode}
           processing={processing}
           dictating={dictating}
-          cancelling={cancelling}
-          itemCount={items.length}
-          selectedCount={selected.size}
-          outputInvalid={outputInvalid}
+          voicing={voiceEvents.running}
+          queueOpen={counts.waiting + counts.running}
+          gpuActive={!!vulkanAvailable && config.useGpu}
           onModeChange={switchMode}
-          onPickFiles={() => void pickFiles()}
-          onOpenPodcast={openPodcast}
-          onRemoveSelected={removeSelected}
-          onStart={() => void start()}
-          onCancel={() => void cancelProcessing()}
-          onToggleMd={toggleMdOutput}
-          onToggleDeleteSource={() =>
-            void persist((prev) => ({
-              ...prev,
-              deleteSourceAfterSuccess: !prev.deleteSourceAfterSuccess,
-            }))
-          }
           onOpenSettings={() => setSettingsOpen(true)}
         />
 
@@ -670,46 +665,90 @@ export default function App() {
           </div>
         ) : null}
 
-        <ErrorPanel errors={errors} onDismiss={() => setErrors([])} />
+        <div className={`app-main mode-${mode}`}>
+          <ErrorPanel errors={errors} onDismiss={() => setErrors([])} />
 
-        <main className="content">
-          {mode === "dictation" ? (
-            <DictationView
-              config={config}
-              storeReady={storeReady}
-              processing={processing}
-              dictation={dictation}
-              onStart={() => void startDictation()}
-              onStop={stopDictation}
-              onMicrophoneChange={(name) =>
-                void persist((prev) => ({ ...prev, microphoneName: name }))
-              }
-              onStatus={setStatusMsg}
-            />
-          ) : (
-            <>
-              <ActiveJobs jobs={running} />
-              <QueueTable
-                items={items}
-                jobs={jobs}
-                selected={selected}
-                processing={processing}
-                onToggle={toggleSelect}
-                onToggleAll={toggleSelectAll}
+          <main className="content">
+            {mode === "dictation" ? (
+              <>
+                <header className="page-head">
+                  <div className="page-head-text">
+                    <h1>{t("nav.dictation")}</h1>
+                    <p>{t("toolbar.liveHint")}</p>
+                  </div>
+                </header>
+                <DictationView
+                  config={config}
+                  storeReady={storeReady}
+                  processing={processing}
+                  dictation={dictation}
+                  onStart={() => void startDictation()}
+                  onStop={stopDictation}
+                  onMicrophoneChange={(name) =>
+                    void persist((prev) => ({ ...prev, microphoneName: name }))
+                  }
+                  onStatus={setStatusMsg}
+                />
+              </>
+            ) : mode === "voice" ? (
+              <VoiceView
+                config={config}
+                storeReady={storeReady}
+                doc={voiceDoc}
+                onDocChange={setVoiceDoc}
+                events={voiceEvents}
+                onStatus={setStatusMsg}
                 onOpenResult={(p) => void openResult(p)}
                 onRevealResult={(p) => void revealResult(p)}
+                onOpenSettings={() => setSettingsOpen(true)}
               />
-            </>
-          )}
+            ) : (
+              <>
+                <QueueHeader
+                  config={config}
+                  storeReady={storeReady}
+                  processing={processing}
+                  dictating={dictating}
+                  cancelling={cancelling}
+                  counts={counts}
+                  selectedCount={selected.size}
+                  outputInvalid={outputInvalid}
+                  onPickFiles={() => void pickFiles()}
+                  onOpenPodcast={openPodcast}
+                  onRemoveSelected={removeSelected}
+                  onStart={() => void start()}
+                  onCancel={() => void cancelProcessing()}
+                  onToggleOutput={toggleOutput}
+                  onToggleDeleteSource={() =>
+                    void persist((prev) => ({
+                      ...prev,
+                      deleteSourceAfterSuccess: !prev.deleteSourceAfterSuccess,
+                    }))
+                  }
+                />
+                <ActiveJobs jobs={running} />
+                <QueueTable
+                  items={items}
+                  jobs={jobs}
+                  selected={selected}
+                  processing={processing}
+                  onToggle={toggleSelect}
+                  onToggleAll={toggleSelectAll}
+                  onOpenResult={(p) => void openResult(p)}
+                  onRevealResult={(p) => void revealResult(p)}
+                />
+              </>
+            )}
+          </main>
           <StatusBar
             counts={counts}
             overall={overall}
             modelDownload={modelDownload}
-            processing={processing || dictating}
+            processing={processing || dictating || voiceEvents.running}
             cancelling={cancelling}
             statusMsg={statusMsg}
           />
-        </main>
+        </div>
 
         {podcastOpen ? (
           <PodcastDialog

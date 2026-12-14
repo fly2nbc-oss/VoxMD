@@ -14,7 +14,9 @@ export type LlmProvider =
   | "lmstudio"
   | "custom";
 
-export type AppMode = "queue" | "dictation";
+export type AppMode = "queue" | "dictation" | "voice";
+
+export type TtsProvider = "elevenlabs" | "xai";
 
 export interface AppConfig {
   apiKey: string;
@@ -53,6 +55,73 @@ export interface AppConfig {
   podcastOutputDir: string;
   /** Recently used podcast feed URL + output directory pairs (UI only). */
   podcastRecents: PodcastRecent[];
+  /** Narration provider. */
+  ttsProvider: TtsProvider;
+  elevenlabsApiKey: string;
+  /** ElevenLabs model id (`eleven_v4`, …). */
+  elevenlabsModel: string;
+  /** xAI key for narration; empty reuses the summary key when that is xAI too. */
+  xaiApiKey: string;
+}
+
+/** One voice of the narration provider (`tts.rs::Voice`). */
+export interface TtsVoice {
+  id: string;
+  name: string;
+  language?: string | null;
+  description?: string | null;
+  previewUrl?: string | null;
+}
+
+export interface VoiceSpeaker {
+  id: string;
+  name: string;
+  description: string;
+  voiceId?: string | null;
+  voiceName?: string | null;
+}
+
+export interface VoiceSegment {
+  speaker: string;
+  text: string;
+  tags: string[];
+  pauseAfterMs: number;
+}
+
+/** Stage directions, saved next to the text (`voice.rs::VoiceScript`). */
+export interface VoiceScript {
+  version: number;
+  language: string;
+  speakers: VoiceSpeaker[];
+  segments: VoiceSegment[];
+  voiceMode: "single" | "perSpeaker";
+  singleVoiceId?: string | null;
+  singleVoiceName?: string | null;
+  provider: string;
+  outputFile?: string | null;
+  madeBy: string;
+}
+
+export interface OpenedText {
+  path: string;
+  title: string;
+  text: string;
+  chars: number;
+  script: VoiceScript | null;
+  scriptPath: string;
+}
+
+export interface VoiceProgressPayload {
+  stage: "analyze" | "speak";
+  done: number;
+  total: number;
+  message: string;
+}
+
+export interface VoiceCompletePayload {
+  outputPath?: string;
+  error?: string;
+  cancelled?: boolean;
 }
 
 /** One entry in the podcast-dialog recent list. */

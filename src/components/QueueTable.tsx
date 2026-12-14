@@ -1,4 +1,4 @@
-import { FolderOpen } from "lucide-react";
+import { FileAudio2, FolderOpen, Rss } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useT } from "../i18n/I18nProvider";
 import { badgeForStage, outputPathOf } from "../lib/jobs";
@@ -38,11 +38,16 @@ export function QueueTable({
 
   if (items.length === 0) {
     return (
-      <p className="empty-title">{t("queue.empty")}</p>
+      <div className="queue-empty">
+        <FileAudio2 size={32} aria-hidden />
+        <p className="queue-empty-title">{t("queue.empty")}</p>
+        <p className="queue-empty-hint">{t("queue.emptyHint")}</p>
+      </div>
     );
   }
 
   return (
+    <section className="queue-card" aria-label={t("page.queue")}>
     <div className="table-wrap">
       <table className="table">
         <thead>
@@ -56,6 +61,9 @@ export function QueueTable({
                 onChange={(e) => onToggleAll(e.target.checked)}
                 aria-label={t("queue.selectAll")}
               />
+            </th>
+            <th scope="col" style={{ width: 52 }}>
+              <span className="visually-hidden">{t("queue.colKind")}</span>
             </th>
             <th scope="col">{t("queue.colFile")}</th>
             <th scope="col" style={{ width: 150 }}>
@@ -86,10 +94,16 @@ export function QueueTable({
                     aria-label={t("queue.select", { name: item.displayName })}
                   />
                 </td>
-                {/* One line, ellipsised. Podcast titles wrap to two lines
+                <td>
+                  <span className="queue-kind" aria-hidden>
+                    {item.kind === "podcast" ? <Rss size={16} /> : <FileAudio2 size={16} />}
+                  </span>
+                </td>
+                {/* One line each, ellipsised. Podcast titles wrap to two lines
                     otherwise, which halves how many entries fit on screen. */}
-                <td className="mono queue-name" title={item.displayName}>
-                  {item.displayName}
+                <td className="queue-name" title={item.displayName}>
+                  <span className="queue-title">{titleOf(item)}</span>
+                  <span className="queue-meta">{metaOf(item)}</span>
                 </td>
                 <td>
                   <span className={`badge ${badge.className}`}>{badge.label}</span>
@@ -132,5 +146,25 @@ export function QueueTable({
         </tbody>
       </table>
     </div>
+    </section>
   );
+}
+
+/** Episode title without the date prefix the display name carries. */
+function titleOf(item: QueueItem): string {
+  return item.episode?.title || fileName(item.source) || item.displayName;
+}
+
+/** Second line: feed and date for an episode, the folder for a local file. */
+function metaOf(item: QueueItem): string {
+  if (item.episode) {
+    return [item.episode.feedTitle, item.episode.date].filter(Boolean).join(" · ");
+  }
+  const cut = Math.max(item.source.lastIndexOf("/"), item.source.lastIndexOf("\\"));
+  return cut > 0 ? item.source.slice(0, cut) : item.source;
+}
+
+function fileName(path: string): string {
+  const parts = path.split(/[\\/]/);
+  return parts[parts.length - 1] ?? "";
 }

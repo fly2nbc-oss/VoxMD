@@ -58,6 +58,10 @@ export function mergeConfig(saved: Partial<AppConfig> | null | undefined): AppCo
     uiLanguage: asUiLanguageSetting(saved.uiLanguage),
     podcastOutputDir: saved.podcastOutputDir ?? base.podcastOutputDir,
     podcastRecents: normalizePodcastRecents(saved.podcastRecents),
+    ttsProvider: saved.ttsProvider === "xai" ? "xai" : "elevenlabs",
+    elevenlabsApiKey: saved.elevenlabsApiKey?.trim() ?? "",
+    elevenlabsModel: saved.elevenlabsModel?.trim() ? saved.elevenlabsModel.trim() : base.elevenlabsModel,
+    xaiApiKey: saved.xaiApiKey?.trim() ?? "",
   };
 }
 

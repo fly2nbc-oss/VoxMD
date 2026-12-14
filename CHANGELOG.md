@@ -7,7 +7,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), version
 
 ## [Unreleased]
 
+### Added
+
+- **Narrate mode (Vertonen): text back to speech.** A third mode turns a text or a VoxMD transcript into one MP3. An LLM (your summary provider) first works out who speaks which passage and how — or, without one, the text is split per paragraph and per labelled speaker. These stage directions are saved next to the text and can be edited before anything is spoken. Speech comes from ElevenLabs (v4, v3, Multilingual v2, Flash) or xAI Grok, with one voice for everyone or one per speaker, a sample button per voice and a cost estimate before you start. Pauses are real silence in the file; finished parts are cached, so a cancelled or failed run picks up where it stopped.
+
 ### Changed
+
+- **New look: a sidebar with the three modes and a page per mode.** Each mode has its own colour (blue, orange, violet). The running files appear as cards above the queue — one per stage — instead of the bar across the top; the queue shows the podcast or file name with its source underneath. The output switches became labelled chips, Speakers among them.
 
 - **Download, transcription and summary now work independently.** Each takes the next file as soon as it is free: while one episode is summarised, the next is transcribed and the one after that is downloaded. Before, a podcast download held up Whisper. A file waiting between two steps shows *Downloaded* or *Transcribed*.
 
