@@ -18,12 +18,17 @@ export type AppMode = "queue" | "dictation" | "voice";
 
 export type TtsProvider = "elevenlabs" | "xai";
 
+/** Who transcribes a batch: local Whisper or a cloud provider. Dictation stays local. */
+export type TranscriptionEngine = "local" | "elevenlabs" | "xai";
+
 export interface AppConfig {
   apiKey: string;
   apiBaseUrl: string;
   apiModel: string;
   /** Which catalog fills the model list; `custom` leaves URL and model as free text. */
   llmProvider: LlmProvider;
+  /** Batch transcription engine; cloud engines upload the audio to the provider. */
+  transcriptionEngine: TranscriptionEngine;
   /** Model name ("turbo", "large-v3", …) or absolute path to local .bin/.gguf file */
   whisperModel: string;
   /** `"auto"` for Whisper language detection, or ISO 639-1 code (e.g. `de`). */

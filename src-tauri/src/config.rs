@@ -71,6 +71,10 @@ pub struct AppConfig {
     /// provider is xAI too (see `xai_tts_key`).
     #[serde(default)]
     pub xai_api_key: String,
+    /// Where batch audio is transcribed: `local` (Whisper, default),
+    /// `elevenlabs` (Scribe) or `xai` (Grok). Dictation always stays local.
+    #[serde(default = "default_transcription_engine")]
+    pub transcription_engine: String,
 }
 
 fn default_true() -> bool {
@@ -91,6 +95,10 @@ fn default_llm_provider() -> String {
 
 fn default_dictation_model() -> String {
     "small".to_string()
+}
+
+fn default_transcription_engine() -> String {
+    "local".to_string()
 }
 
 fn default_tts_provider() -> String {
@@ -181,6 +189,7 @@ impl Default for AppConfig {
             elevenlabs_api_key: String::new(),
             elevenlabs_model: default_elevenlabs_model(),
             xai_api_key: String::new(),
+            transcription_engine: default_transcription_engine(),
         }
     }
 }
@@ -223,6 +232,11 @@ impl AppConfig {
         String::new()
     }
 
+    /// True when batch transcription runs at a cloud provider instead of Whisper.
+    pub fn cloud_transcription(&self) -> bool {
+        matches!(self.transcription_engine.as_str(), "elevenlabs" | "xai")
+    }
+
     /// 0 = automatic; otherwise the exact speaker count, clamped to [`MAX_SPEAKERS_CAP`].
     pub fn speaker_count(&self) -> u8 {
         self.max_speakers.min(MAX_SPEAKERS_CAP)
@@ -251,6 +265,28 @@ impl AppConfig {
             if self.api_model.trim().is_empty() {
                 return Err("API model missing.".to_string());
             }
+        }
+        match self.transcription_engine.as_str() {
+            "local" => {}
+            "elevenlabs" => {
+                if self.elevenlabs_api_key.trim().is_empty() {
+                    return Err(
+                        "Cloud transcription needs an ElevenLabs API key (Settings ▸ Transcription)."
+                            .to_string(),
+                    );
+                }
+                return Ok(());
+            }
+            "xai" => {
+                if self.xai_tts_key().is_empty() {
+                    return Err(
+                        "Cloud transcription needs an xAI API key (Settings ▸ Transcription)."
+                            .to_string(),
+                    );
+                }
+                return Ok(());
+            }
+            other => return Err(format!("Unknown transcription engine: {other}")),
         }
         let model = self.whisper_model.trim();
         if model.is_empty() {
@@ -285,6 +321,29 @@ mod tests {
         is_local_endpoint, normalize_iso639_1, resolve_summary_language, AppConfig,
         MAX_SPEAKERS_CAP,
     };
+
+    #[test]
+    fn cloud_engine_needs_its_key_but_no_whisper_model() {
+        let mut cfg = AppConfig {
+            include_transcript: true,
+            whisper_model: String::new(),
+            transcription_engine: "elevenlabs".to_string(),
+            ..AppConfig::default()
+        };
+        assert!(cfg.validate_for_run().unwrap_err().contains("ElevenLabs"));
+        cfg.elevenlabs_api_key = "k".to_string();
+        assert!(cfg.validate_for_run().is_ok());
+        cfg.transcription_engine = "xai".to_string();
+        assert!(cfg.validate_for_run().unwrap_err().contains("xAI"));
+        cfg.llm_provider = "xai".to_string();
+        cfg.api_key = "summary".to_string();
+        assert!(cfg.validate_for_run().is_ok());
+        cfg.transcription_engine = "local".to_string();
+        assert!(cfg
+            .validate_for_run()
+            .unwrap_err()
+            .contains("Whisper model missing"));
+    }
 
     #[test]
     fn resolve_explicit_iso_code() {

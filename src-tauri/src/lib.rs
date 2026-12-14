@@ -1,4 +1,5 @@
 mod audio;
+mod cloud_stt;
 mod config;
 mod diarize;
 mod dictation;

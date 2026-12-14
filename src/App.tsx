@@ -25,6 +25,7 @@ import { useTheme } from "./hooks/useTheme";
 import { useUpdates } from "./hooks/useUpdates";
 import { useVoiceEvents } from "./hooks/useVoiceEvents";
 import { I18nContext, useI18nValue } from "./i18n/I18nProvider";
+import { engineLabel, isCloudEngine, sttKey } from "./lib/cloudStt";
 import { rememberPodcastRecent } from "./lib/configStore";
 import { summaryWouldRun } from "./lib/llmProviders";
 import { activeJobs, queueCounts, toMsg } from "./lib/jobs";
@@ -453,6 +454,11 @@ export default function App() {
     }
     if (items.length === 0) {
       setStatusMsg(t("msg.emptyQueue"));
+      return;
+    }
+    // The backend refuses this too; checked here so the message is translated.
+    if (isCloudEngine(config.transcriptionEngine) && !sttKey(config)) {
+      setStatusMsg(t("msg.sttKeyMissing", { provider: engineLabel(config.transcriptionEngine) }));
       return;
     }
     // Selection scopes the batch; with nothing checked, process the whole queue.

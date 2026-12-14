@@ -6,6 +6,7 @@ export const defaultConfig = (): AppConfig => ({
   apiBaseUrl: "https://api.deepseek.com",
   apiModel: "deepseek-v4-pro",
   llmProvider: "deepseek",
+  transcriptionEngine: "local",
   whisperModel: "turbo",
   language: "auto",
   summaryLanguage: "system",

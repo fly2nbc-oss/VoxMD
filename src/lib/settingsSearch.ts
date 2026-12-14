@@ -40,6 +40,15 @@ export const SETTINGS_INDEX: SettingIndexEntry[] = [
     keywords: "sprache language oberflaeche oberfläche interface ui idioma langue lingua",
   },
   {
+    id: "transcriptionEngine",
+    section: "whisper",
+    field: "transcriptionEngine",
+    label: "settings.sttEngine",
+    hint: "search.sttEngineHint",
+    keywords:
+      "cloud scribe grok elevenlabs xai engine transkription transcription online anbieter provider whisper lokal local",
+  },
+  {
     id: "whisperModel",
     section: "whisper",
     field: "whisperModel",

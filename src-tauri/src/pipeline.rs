@@ -655,7 +655,17 @@ async fn run_batch_inner(app: &AppHandle, cfg: AppConfig) -> (usize, Result<(), 
         return (0, Err(e));
     }
 
-    if cfg.diarization_enabled {
+    // A cloud engine labels speakers itself and needs no local model at all.
+    let cloud = if cfg.cloud_transcription() {
+        match crate::cloud_stt::Engine::from_config(&cfg) {
+            Ok(e) => Some(e),
+            Err(e) => return (0, Err(e)),
+        }
+    } else {
+        None
+    };
+
+    if cfg.diarization_enabled && cloud.is_none() {
         let mut p = payload("", "", "queued");
         p.message = Some("Preparing speaker models…".to_string());
         emit_job(app, p);
@@ -691,7 +701,9 @@ async fn run_batch_inner(app: &AppHandle, cfg: AppConfig) -> (usize, Result<(), 
     }
 
     // Resolve Whisper model (download from HuggingFace if name given and not cached).
-    let model_path = {
+    let model_path = if cloud.is_some() {
+        None
+    } else {
         let app_dl = app.clone();
         let model_name = cfg.whisper_model.clone();
         let _ = app_dl.emit(
@@ -719,14 +731,16 @@ async fn run_batch_inner(app: &AppHandle, cfg: AppConfig) -> (usize, Result<(), 
         })
         .await
         {
-            Ok(p) => p,
+            Ok(p) => Some(p),
             Err(e) => return (0, Err(e)),
         }
     };
-    let _ = app.emit(
-        "model_download_progress",
-        serde_json::json!({ "stage": "ready", "path": model_path.display().to_string() }),
-    );
+    if let Some(path) = &model_path {
+        let _ = app.emit(
+            "model_download_progress",
+            serde_json::json!({ "stage": "ready", "path": path.display().to_string() }),
+        );
+    }
 
     let done_counter = Arc::new(AtomicUsize::new(0));
 
@@ -745,7 +759,12 @@ async fn run_batch_inner(app: &AppHandle, cfg: AppConfig) -> (usize, Result<(), 
     let cfg_w = cfg.clone();
     let done_w = done_counter.clone();
     let whisper_task = tokio::task::spawn_blocking(move || {
-        whisper_stage(&app_w, &cfg_w, &model_path, ready_rx, done_tx, &done_w)
+        let engine = match (&model_path, cloud) {
+            (_, Some(c)) => Engine::Cloud(c),
+            (Some(p), None) => Engine::Local(p.as_path()),
+            (None, None) => unreachable!("a local run always resolves a model"),
+        };
+        whisper_stage(&app_w, &cfg_w, engine, ready_rx, done_tx, &done_w)
     });
 
     let app_l = app.clone();
@@ -912,14 +931,47 @@ fn download_stage(
 
 /// Stage 2: owns the single `WhisperContext`. Decodes, transcribes, optionally
 /// diarizes, and hands the transcript to the summary stage.
+/// What the transcription stage runs on.
+enum Engine<'a> {
+    Local(&'a Path),
+    Cloud(crate::cloud_stt::Engine),
+}
+
+/// One cloud upload, polled for a cancel every 250 ms: the request itself is
+/// dropped on cancel, which is the hard cancel local Whisper cannot offer.
+fn transcribe_in_cloud(
+    engine: &crate::cloud_stt::Engine,
+    cfg: &AppConfig,
+    audio_path: &Path,
+) -> Result<(Vec<llm::TranscriptLine>, Vec<Option<usize>>), String> {
+    tokio::runtime::Handle::current().block_on(async {
+        let work = crate::cloud_stt::transcribe(engine, cfg, audio_path);
+        tokio::pin!(work);
+        loop {
+            tokio::select! {
+                res = &mut work => return res,
+                _ = tokio::time::sleep(std::time::Duration::from_millis(250)) => {
+                    if cancel_requested() {
+                        return Err("Cancelled.".to_string());
+                    }
+                }
+            }
+        }
+    })
+}
+
 fn whisper_stage(
     app: &AppHandle,
     cfg: &AppConfig,
-    model_path: &Path,
+    engine: Engine<'_>,
     mut rx: tokio::sync::mpsc::Receiver<ReadyJob>,
     tx: tokio::sync::mpsc::Sender<TranscribedJob>,
     done: &Arc<AtomicUsize>,
 ) -> Result<(), String> {
+    let model_path = match engine {
+        Engine::Cloud(cloud) => return cloud_stage(app, cfg, &cloud, rx, tx, done),
+        Engine::Local(p) => p,
+    };
     let want_gpu = cfg.use_gpu;
     let gpu_ok = crate::vulkan_runtime::gpu_usable();
     if want_gpu && !gpu_ok {
@@ -1052,6 +1104,74 @@ fn whisper_stage(
         };
         // The summary stage keeps receiving until this sender is dropped, and on
         // a cancel it settles each job at once, so this cannot block for long.
+        if tx.blocking_send(job).is_err() {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// The transcription stage with a cloud engine: same contract as the Whisper
+/// loop (one file at a time, drains its input on cancel, one terminal event
+/// per job), but each file is one upload and no model is loaded.
+fn cloud_stage(
+    app: &AppHandle,
+    cfg: &AppConfig,
+    engine: &crate::cloud_stt::Engine,
+    mut rx: tokio::sync::mpsc::Receiver<ReadyJob>,
+    tx: tokio::sync::mpsc::Sender<TranscribedJob>,
+    done: &Arc<AtomicUsize>,
+) -> Result<(), String> {
+    while let Some(job) = rx.blocking_recv() {
+        let ReadyJob {
+            work: wi,
+            audio_path,
+            _inflight,
+        } = job;
+        let id = wi.item.id.clone();
+        let display_name = wi.item.display_name.clone();
+
+        if cancel_requested() {
+            emit_cancelled_job(app, &wi);
+            continue;
+        }
+
+        // No percentage: the provider reports none, so the card shows an
+        // indeterminate bar instead of a fabricated one.
+        let mut p = payload(&id, &display_name, "whisper");
+        p.message = Some(format!("Transcribing with {}…", engine.label()));
+        p.overall = Some(overall_snapshot(done));
+        emit_job(app, p);
+
+        let (lines, speakers) = match transcribe_in_cloud(engine, cfg, &audio_path) {
+            Ok(t) => t,
+            Err(e) => {
+                if cancel_requested() || e == "Cancelled." {
+                    emit_cancelled_job(app, &wi);
+                } else {
+                    emit_error(app, &id, &display_name, e, done);
+                }
+                continue;
+            }
+        };
+        if lines.is_empty() {
+            emit_error(
+                app,
+                &id,
+                &display_name,
+                "No speech detected.".to_string(),
+                done,
+            );
+            continue;
+        }
+        let raw = llm::format_transcript(&lines, &speakers);
+
+        emit_job(app, payload(&id, &display_name, "transcribed"));
+        let job = TranscribedJob {
+            work: wi,
+            raw_text: raw,
+            _inflight,
+        };
         if tx.blocking_send(job).is_err() {
             break;
         }

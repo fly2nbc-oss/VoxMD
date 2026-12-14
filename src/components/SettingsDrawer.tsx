@@ -23,6 +23,7 @@ import {
   type MessageKey,
   type UiLanguageSetting,
 } from "../i18n";
+import { engineLabel, isCloudEngine } from "../lib/cloudStt";
 import { asMaxSpeakers, isSummarySystemLanguage, isTranscriptionAuto } from "../lib/configStore";
 import { CREDITS } from "../lib/credits";
 import { formatBytes, toMsg } from "../lib/jobs";
@@ -52,6 +53,7 @@ import type {
 import { LanguagePicker } from "./LanguagePicker";
 import { Modal } from "./Modal";
 import { NarrationSettings } from "./NarrationSettings";
+import { TranscriptionEngineSettings } from "./TranscriptionEngineSettings";
 import { providerLabel } from "../lib/tts";
 
 const CUSTOM_MODEL = "__custom__";
@@ -147,6 +149,7 @@ export function SettingsDrawer({
   }, [tab, version]);
 
   const hasApiKey = config.apiKey.trim() !== "";
+  const cloud = isCloudEngine(config.transcriptionEngine);
   const isPreset = modelInfos.some((m) => m.name === config.whisperModel);
   const showCustomPath = !modelsLoading && !isPreset;
   const dictationIsPreset = modelInfos.some((m) => m.name === config.dictationModel);
@@ -283,7 +286,7 @@ export function SettingsDrawer({
             : UI_LANGUAGE_NAMES[config.uiLanguage]
         }`;
       case "whisper":
-        return `${whisperLabel} · ${t("settings.speakerSection")} ${
+        return `${cloud ? engineLabel(config.transcriptionEngine) : whisperLabel} · ${t("settings.speakerSection")} ${
           config.diarizationEnabled
             ? config.maxSpeakers === 0
               ? t("settings.speakerAuto").toLowerCase()
@@ -466,59 +469,69 @@ export function SettingsDrawer({
 
     whisper: (
       <>
-        <p className="field-hint settings-intro">{t("settings.whisperIntro")}</p>
+        <p className="field-hint settings-intro">
+          {cloud ? t("settings.whisperIntroCloud") : t("settings.whisperIntro")}
+        </p>
+        <TranscriptionEngineSettings config={config} ring={ring} set={set} />
         <div className="settings-grid">
-          <div className={`field${ring("whisperModel")}`}>
-            <label className="field-label" htmlFor="wmodel">
-              {t("settings.whisperModel")}
-            </label>
-            <select
-              id="wmodel"
-              className="input"
-              value={isPreset ? config.whisperModel : CUSTOM_MODEL}
-              disabled={modelsLoading}
-              onChange={(e) => {
-                if (e.target.value === CUSTOM_MODEL) {
-                  if (isPreset) set("whisperModel", "");
-                  return;
-                }
-                set("whisperModel", e.target.value);
-              }}
-            >
-              {modelInfos.map((m) => (
-                <option key={m.name} value={m.name}>
-                  {m.name} · {m.sizeHint}
-                  {m.cached ? " ✓" : ""}
-                </option>
-              ))}
-              <option value={CUSTOM_MODEL}>{t("settings.customPath")}</option>
-            </select>
-            {showCustomPath ? (
-              <div className="input-with-button custom-model-row">
-                <input
-                  className="input"
-                  placeholder={t("settings.modelPathPlaceholder")}
-                  value={config.whisperModel}
-                  onChange={(e) => set("whisperModel", e.target.value)}
-                  aria-label={t("settings.whisperPathAria")}
-                />
-                <button
-                  type="button"
-                  className="btn-secondary btn-sm"
-                  title={t("settings.choosePathTitle")}
-                  onClick={onPickWhisperModelFile}
-                >
-                  <FolderOpen size={16} aria-hidden />
-                  <span>{t("common.choose")}</span>
-                </button>
-              </div>
-            ) : null}
-            <p className="field-hint">
-              {isPreset || modelsLoading
-                ? t("settings.whisperHintPreset")
-                : t("settings.whisperHintCustom")}
-            </p>
-          </div>
+          {cloud ? (
+            <div className={`field${ring("whisperModel")}`}>
+              <span className="field-label">{t("settings.whisperModel")}</span>
+              <p className="field-hint">{t("settings.sttCloudUnused")}</p>
+            </div>
+          ) : (
+            <div className={`field${ring("whisperModel")}`}>
+              <label className="field-label" htmlFor="wmodel">
+                {t("settings.whisperModel")}
+              </label>
+              <select
+                id="wmodel"
+                className="input"
+                value={isPreset ? config.whisperModel : CUSTOM_MODEL}
+                disabled={modelsLoading}
+                onChange={(e) => {
+                  if (e.target.value === CUSTOM_MODEL) {
+                    if (isPreset) set("whisperModel", "");
+                    return;
+                  }
+                  set("whisperModel", e.target.value);
+                }}
+              >
+                {modelInfos.map((m) => (
+                  <option key={m.name} value={m.name}>
+                    {m.name} · {m.sizeHint}
+                    {m.cached ? " ✓" : ""}
+                  </option>
+                ))}
+                <option value={CUSTOM_MODEL}>{t("settings.customPath")}</option>
+              </select>
+              {showCustomPath ? (
+                <div className="input-with-button custom-model-row">
+                  <input
+                    className="input"
+                    placeholder={t("settings.modelPathPlaceholder")}
+                    value={config.whisperModel}
+                    onChange={(e) => set("whisperModel", e.target.value)}
+                    aria-label={t("settings.whisperPathAria")}
+                  />
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    title={t("settings.choosePathTitle")}
+                    onClick={onPickWhisperModelFile}
+                  >
+                    <FolderOpen size={16} aria-hidden />
+                    <span>{t("common.choose")}</span>
+                  </button>
+                </div>
+              ) : null}
+              <p className="field-hint">
+                {isPreset || modelsLoading
+                  ? t("settings.whisperHintPreset")
+                  : t("settings.whisperHintCustom")}
+              </p>
+            </div>
+          )}
 
           <div className={`field${ring("language")}`}>
             <span className="field-label">{t("settings.transcriptionLanguage")}</span>
@@ -547,7 +560,13 @@ export function SettingsDrawer({
               />
               <span>
                 <span className="option-title">{t("settings.speakerLabels")}</span>
-                <span className="field-hint">{t("settings.speakersHint")}</span>
+                <span className="field-hint">
+                  {cloud
+                    ? t("settings.speakersHintCloud", {
+                        provider: engineLabel(config.transcriptionEngine),
+                      })
+                    : t("settings.speakersHint")}
+                </span>
               </span>
             </label>
 
@@ -571,9 +590,13 @@ export function SettingsDrawer({
                 ))}
               </div>
               <p className="field-hint">
-                {config.maxSpeakers === 0
-                  ? t("settings.speakerAutoNote")
-                  : t("settings.speakerFixedNote")}
+                {config.transcriptionEngine === "elevenlabs"
+                  ? t("settings.speakerCountElevenlabs")
+                  : config.transcriptionEngine === "xai"
+                    ? t("settings.speakerCountXai")
+                    : config.maxSpeakers === 0
+                      ? t("settings.speakerAutoNote")
+                      : t("settings.speakerFixedNote")}
               </p>
             </div>
           </div>
@@ -582,6 +605,7 @@ export function SettingsDrawer({
         <div className="settings-block">
           <span className="field-label">{t("settings.onThisMachine")}</span>
           <div className="settings-grid">
+            {cloud ? null : (
             <label className={`option-card${ring("useGpu")}`}>
               <input
                 type="checkbox"
@@ -612,6 +636,7 @@ export function SettingsDrawer({
                 <span className="field-hint">{t("settings.gpuHint")}</span>
               </span>
             </label>
+            )}
 
             <label className={`option-card${ring("preventSleep")}`}>
               <input

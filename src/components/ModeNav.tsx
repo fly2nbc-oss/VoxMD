@@ -1,6 +1,7 @@
 import { AudioLines, FileText, Mic, Settings, Volume2 } from "lucide-react";
 import { useT } from "../i18n/I18nProvider";
 import type { MessageKey } from "../i18n";
+import { engineLabel, isCloudEngine } from "../lib/cloudStt";
 import { LLM_PROVIDER_PRESETS, summaryWouldRun } from "../lib/llmProviders";
 import type { AppConfig, AppMode } from "../types";
 
@@ -47,6 +48,7 @@ export function ModeNav({
   onOpenSettings,
 }: Props) {
   const { t } = useT();
+  const cloud = isCloudEngine(config.transcriptionEngine);
   const provider =
     LLM_PROVIDER_PRESETS.find((p) => p.id === config.llmProvider)?.label ?? config.llmProvider;
 
@@ -101,9 +103,13 @@ export function ModeNav({
       <div className="mode-nav-spacer" />
 
       <div className="mode-nav-status">
-        <strong>{t("nav.whisper", { model: modelName(config.whisperModel) })}</strong>
+        <strong>
+          {cloud
+            ? engineLabel(config.transcriptionEngine)
+            : t("nav.whisper", { model: modelName(config.whisperModel) })}
+        </strong>
         <span>
-          {gpuActive ? t("nav.gpu") : t("nav.cpu")}
+          {cloud ? t("nav.cloud") : gpuActive ? t("nav.gpu") : t("nav.cpu")}
           {" · "}
           {summaryWouldRun(config) ? provider : t("nav.summaryOff")}
         </span>

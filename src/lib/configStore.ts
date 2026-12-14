@@ -1,7 +1,7 @@
 import { defaultConfig } from "../defaults";
 import { asUiLanguageSetting } from "../i18n";
 import { LLM_PROVIDER_PRESETS, providerForUrl } from "./llmProviders";
-import type { AppConfig, LlmProvider, PodcastRecent } from "../types";
+import type { AppConfig, LlmProvider, PodcastRecent, TranscriptionEngine } from "../types";
 
 export const STORE_FILE = "voxmd-settings.json";
 export const CONFIG_KEY = "appConfig";
@@ -19,6 +19,11 @@ function asLlmProvider(raw: unknown, apiBaseUrl: string): LlmProvider {
     return raw as LlmProvider;
   }
   return providerForUrl(apiBaseUrl);
+}
+
+/** Unknown or missing values fall back to local Whisper. */
+export function asTranscriptionEngine(raw: unknown): TranscriptionEngine {
+  return raw === "elevenlabs" || raw === "xai" ? raw : "local";
 }
 
 function asBool(raw: unknown, fallback: boolean): boolean {
@@ -40,6 +45,7 @@ export function mergeConfig(saved: Partial<AppConfig> | null | undefined): AppCo
     apiBaseUrl,
     apiModel: saved.apiModel?.trim() ? saved.apiModel : base.apiModel,
     llmProvider: asLlmProvider(saved.llmProvider, apiBaseUrl),
+    transcriptionEngine: asTranscriptionEngine(saved.transcriptionEngine),
     whisperModel: saved.whisperModel?.trim() ? saved.whisperModel : base.whisperModel,
     language: saved.language?.trim() ? saved.language : base.language,
     summaryLanguage: saved.summaryLanguage?.trim()
