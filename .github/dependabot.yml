@@ -15,6 +15,11 @@ updates:
     groups:
       cargo-minor-patch:
         update-types: ["minor", "patch"]
+    ignore:
+      # Pinned to =2.0.0-rc.10 for pyannote-rs; later rcs do not compile here
+      # (see Cargo.toml). In the group it also failed every other Cargo update.
+      # Drop this once pyannote-rs moves to a newer ort.
+      - dependency-name: ort
 
   - package-ecosystem: npm
     directory: "/"
