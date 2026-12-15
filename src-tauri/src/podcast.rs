@@ -94,15 +94,12 @@ pub async fn fetch_feed(url: &str) -> Result<Vec<EpisodeInfo>, String> {
         let Some(audio_url) = pick_audio_url(&entry) else {
             continue;
         };
+        let date = episode_date(&entry);
         let title = entry
             .title
             .map(|t| t.content.trim().to_string())
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| "Episode".to_string());
-        let date = entry
-            .published
-            .or(entry.updated)
-            .map(|d| d.to_rfc3339()[..10].to_string());
         let link = entry
             .links
             .iter()
@@ -122,6 +119,14 @@ pub async fn fetch_feed(url: &str) -> Result<Vec<EpisodeInfo>, String> {
         return Err("Feed contains no episodes with an audio enclosure.".to_string());
     }
     Ok(episodes)
+}
+
+/// Publication day as `YYYY-MM-DD`, in UTC. feed-rs keeps the feed's own offset,
+/// but the day ends up in the `.md` name: reading it in local time would rename
+/// episodes published around midnight and transcribe them again.
+fn episode_date(entry: &feed_rs::model::Entry) -> Option<String> {
+    let when = entry.published.as_ref().or(entry.updated.as_ref())?;
+    when.timestamp().to_string().get(..10).map(str::to_string)
 }
 
 /// Audio URL of an entry: media content first (RSS enclosures land there), link fallback.
@@ -274,13 +279,25 @@ async fn stream_to_part_file(
 
 #[cfg(test)]
 mod tests {
-    use super::{has_audio_extension, url_extension};
+    use super::{episode_date, has_audio_extension, url_extension};
 
     #[test]
     fn url_extension_strips_query_and_falls_back() {
         assert_eq!(url_extension("https://cdn.example.com/ep1.mp3?dl=1"), "mp3");
         assert_eq!(url_extension("https://cdn.example.com/ep1.m4a"), "m4a");
         assert_eq!(url_extension("https://cdn.example.com/stream"), "mp3");
+    }
+
+    #[test]
+    fn episode_date_is_the_utc_day() {
+        let rss = r#"<rss version="2.0"><channel><title>P</title>
+            <item><title>E</title><pubDate>Wed, 01 Jan 2025 00:30:00 +0200</pubDate></item>
+            </channel></rss>"#;
+        let feed = feed_rs::parser::parse(rss.as_bytes()).unwrap();
+        assert_eq!(
+            episode_date(&feed.entries[0]).as_deref(),
+            Some("2024-12-31")
+        );
     }
 
     #[test]
