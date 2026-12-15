@@ -62,7 +62,7 @@ keyring = { version = "3.6", features = ["windows-native", "sync-secret-service"
 # seals the file. Pure Rust, no OpenSSL.
 argon2 = "0.5"
 chacha20poly1305 = "0.10"
-base64 = "0.22"
+base64 = "0.23"
 getrandom = "0.2"
 cpal = "0.15"
 # `load-dynamic` on both: onnxruntime is fetched at runtime into the diarization
