@@ -50,13 +50,13 @@ Linux AppImage bundling requires `linuxdeploy` where enabled in `tauri.conf.json
 
 ## Continuous Integration
 
-`.github/workflows/ci.yml` runs on pushes and PRs targeting **`main`**:
+`.github/workflows/ci.yml` runs on every push to any branch (except Dependabot's) and on PRs targeting **`main`**:
 
 - **Lint & Test (Linux)** — `npm run build` (tsc), `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`; gates the build matrix
 - **Ubuntu 24.04** — full Tauri build with `gpu-vulkan`
-- **Windows** — full Tauri build with `gpu-vulkan`
+- **Windows** — full Tauri build with `gpu-vulkan`; the portable `VoxMD.exe` is attached to the run as `voxmd-windows-amd64-portable-exe` (kept 7 days)
 
-Superseded runs on the same branch/PR are cancelled automatically. Dependabot keeps GitHub Actions, Cargo, and npm dependencies current (weekly, grouped).
+Superseded PR runs are cancelled automatically; push runs are not, so each push gets its Windows build. Dependabot keeps GitHub Actions, Cargo, and npm dependencies current (weekly, grouped).
 
 Tagged releases (`v*`) use `.github/workflows/tauri-release.yml` with the **same matrix** (Linux + Windows). Published checksum files are named `SHA256SUMS-linux.txt` and `SHA256SUMS-windows.txt`.
 

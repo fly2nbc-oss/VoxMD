@@ -1,15 +1,21 @@
 name: CI
 
 on:
+  # Every branch, so each push yields a Windows build. Dependabot's branches are
+  # already covered by their pull requests. Tags go to tauri-release.yml.
   push:
-    branches: [main]
+    branches:
+      - '**'
+      - '!dependabot/**'
   pull_request:
     branches: [main]
 
-# Cancel superseded runs of the same branch/PR.
+# Pull requests: cancel superseded runs. Pushes: one group per run, so a quick
+# follow-up push neither cancels nor displaces the Windows build before it
+# (`cancel-in-progress: false` alone would still drop runs waiting in the group).
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Least privilege: nothing here writes back to the repository.
 permissions:
@@ -276,8 +282,8 @@ jobs:
         run: npm ci
 
       # Pull requests only need to know that it compiles and links; producing
-      # the installers costs about 90s on Windows and 125s on Linux. Pushes to
-      # main do bundle, so a break in the bundling still surfaces before a tag.
+      # the installers costs about 90s on Windows and 125s on Linux. Pushes do
+      # bundle, so a break in the bundling still surfaces before a tag.
       - name: Build Tauri app (Vulkan)
         shell: bash
         run: |
