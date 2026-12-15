@@ -77,7 +77,7 @@ fn derive_key(password: &str, salt: &[u8], m: u32, t: u32, p: u32) -> Result<[u8
 
 fn random<const N: usize>() -> Result<[u8; N], String> {
     let mut buf = [0u8; N];
-    getrandom::getrandom(&mut buf).map_err(|e| e.to_string())?;
+    getrandom::fill(&mut buf).map_err(|e| e.to_string())?;
     Ok(buf)
 }
 
@@ -87,7 +87,7 @@ fn seal(settings: &Value, password: &str) -> Result<Sealed, String> {
     let key = derive_key(password, &salt, KDF_M_KIB, KDF_T, KDF_P)?;
     let plain = serde_json::to_vec(settings).map_err(|e| e.to_string())?;
     let data = XChaCha20Poly1305::new((&key).into())
-        .encrypt(XNonce::from_slice(&nonce), plain.as_slice())
+        .encrypt(&XNonce::from(nonce), plain.as_slice())
         .map_err(|_| "Encryption failed.".to_string())?;
     Ok(Sealed {
         kdf: "argon2id".into(),
@@ -115,12 +115,15 @@ fn open_sealed(sealed: &Sealed, password: &str) -> Result<Value, String> {
     let salt = decode(&sealed.salt)?;
     let nonce = decode(&sealed.nonce)?;
     let data = decode(&sealed.data)?;
-    if nonce.len() != 24 || salt.len() < 8 {
+    let nonce: [u8; 24] = nonce
+        .try_into()
+        .map_err(|_| NOT_A_SETTINGS_FILE.to_string())?;
+    if salt.len() < 8 {
         return Err(NOT_A_SETTINGS_FILE.into());
     }
     let key = derive_key(password, &salt, sealed.m, sealed.t, sealed.p)?;
     let plain = XChaCha20Poly1305::new((&key).into())
-        .decrypt(XNonce::from_slice(&nonce), data.as_slice())
+        .decrypt(&XNonce::from(nonce), data.as_slice())
         .map_err(|_| WRONG_PASSWORD.to_string())?;
     serde_json::from_slice(&plain).map_err(|_| NOT_A_SETTINGS_FILE.to_string())
 }
@@ -245,5 +248,13 @@ mod tests {
             decode(&file.to_string(), "pw").unwrap_err(),
             NOT_A_SETTINGS_FILE
         );
+    }
+
+    /// Written by 1.3.0 (argon2 0.5, chacha20poly1305 0.10). A crate update must
+    /// never make files people already exported unreadable.
+    #[test]
+    fn a_file_from_1_3_0_still_opens() {
+        let text = r#"{"app":"1.3.0","encrypted":{"data":"Vs+I0gnRo8eG/wRy+qNLfBbT9qu0Ok+Ys1matB2uLVbM54eCuCrSEw6TJkp81rgOkR9OVU2+BU9HvacUyQjoVgYfYEqsJ+DZpwhkvvtqC10=","kdf":"argon2id","m":19456,"nonce":"8iTzaY+5pdPEch1XYGVwAEbz7r/fLPkM","p":1,"salt":"OvoXSt3jmbBzXKUrUdeKqA==","t":2},"format":"voxmd-settings","version":1}"#;
+        assert_eq!(decode(text, "correct horse").unwrap(), sample());
     }
 }
