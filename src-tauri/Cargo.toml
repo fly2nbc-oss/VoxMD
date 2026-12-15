@@ -63,7 +63,7 @@ keyring = { version = "3.6", features = ["windows-native", "sync-secret-service"
 argon2 = "0.5"
 chacha20poly1305 = "0.10"
 base64 = "0.22"
-getrandom = "0.2"
+getrandom = "0.4"
 cpal = "0.15"
 # `load-dynamic` on both: onnxruntime is fetched at runtime into the diarization
 # cache instead of being linked in — it was 18.7 MB of binary for a feature that
