@@ -92,7 +92,7 @@ sha2 = "0.11"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 # Same ndarray as pyannote-rs/ort — used by our local segmentation (upstream 0.3.4
 # feeds raw i16 to the ONNX model, so every frame looks like non-speech).
-ndarray = "0.16"
+ndarray = "0.17"
 # 0.13 renamed the `rustls-tls` feature to `rustls`. Kept in lockstep with
 # async-openai so the binary links one HTTP stack, not two.
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream", "multipart"] }
