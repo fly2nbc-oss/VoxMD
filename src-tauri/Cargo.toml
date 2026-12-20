@@ -66,7 +66,7 @@ argon2 = "0.6"
 chacha20poly1305 = "0.11"
 base64 = "0.23"
 getrandom = "0.4"
-cpal = "0.15"
+cpal = "0.18"
 # `load-dynamic` on both: onnxruntime is fetched at runtime into the diarization
 # cache instead of being linked in — it was 18.7 MB of binary for a feature that
 # is off by default. See `onnx_runtime.rs`.
