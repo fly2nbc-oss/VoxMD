@@ -41,6 +41,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), version
 
 ### Fixed
 
+- **The Markdown file of a local recording has the same name as the audio file.** It was named after the title tag, so `Book - Part 1.mp3` with the title "Part 1" became `Part 1.md`. A file already transcribed under the old name is still skipped.
+
 - **Provider, API key and model can always be edited.** The fields under *Settings ▸ Summary (LLM)* were locked while the Summary output was off, and that switch cannot be changed during a run, so the key was out of reach. Dictation and Narrate use the same key. Changes apply from the next run.
 
 - **Recordings with MPEG Layer II audio are read.** Some voice recorders write MP2 into files named `.mp3`; these failed with "unsupported audio codec". Files ending in `.mp2` can be added as well.

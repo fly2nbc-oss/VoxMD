@@ -304,7 +304,13 @@ fn prepare_work_item(item: &QueueItem) -> Result<WorkItem, String> {
     } else {
         let path = PathBuf::from(&item.source);
         let (title, year) = get_audio_metadata(&path);
-        let md_path = get_md_path(&path, &title, &year);
+        // Files transcribed while the name came from the tags keep it.
+        let legacy = meta::legacy_md_path(&path, &title, &year);
+        let md_path = if legacy.exists() {
+            legacy
+        } else {
+            get_md_path(&path)
+        };
         Ok(WorkItem {
             item: item.clone(),
             md_path,
@@ -1355,7 +1361,7 @@ mod tests {
         };
         let wi = prepare_work_item(&item).unwrap();
         assert_eq!(wi.local_audio, audio);
-        assert_eq!(wi.md_path.extension().and_then(|e| e.to_str()), Some("md"));
+        assert_eq!(wi.md_path, dir.join("clip.md"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

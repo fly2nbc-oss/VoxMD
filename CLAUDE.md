@@ -129,7 +129,7 @@ There is **no LLM pass over the batch transcript** — the transcript section in
 
 ### Output format
 
-`pipeline.rs::llm_stage` assembles: `# {title}` + optional meta block (feed/episode info for podcasts, file name/year for local files) + optional summary + optional `## Transcript` with the Whisper text — each part gated by `include_meta` / `include_summary` / `include_transcript`. The `.md` filename derives from audio tags (`{year} - {title}` or `{title}`, sanitized) for local files and from `{YYYY} - {episode title}` for episodes. **Files whose `.md` already exists are skipped** — re-running a batch is idempotent.
+`pipeline.rs::llm_stage` assembles: `# {title}` + optional meta block (feed/episode info for podcasts, file name/year for local files) + optional summary + optional `## Transcript` with the Whisper text — each part gated by `include_meta` / `include_summary` / `include_transcript`. The `.md` filename is the audio file's own stem for local files (an existing `.md` under the older tag-based name `{year} - {title}` / `{title}` still counts) and derives from `{YYYY} - {episode title}` for episodes. **Files whose `.md` already exists are skipped** — re-running a batch is idempotent.
 
 ## Gotchas
 

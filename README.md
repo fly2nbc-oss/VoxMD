@@ -74,7 +74,7 @@ Theme preference is System / Light / Dark in *Settings ▸ Appearance*.
 3. Optionally pick a **provider** (DeepSeek, OpenRouter, OpenAI, Anthropic, … or a local Ollama / LM Studio), enter your **API key**, and press **Verify** under **Summary (LLM)** in Settings, then **Save**. No key? Keep the **Transcript** chip on; the summary is skipped automatically.
 4. Add **Files** (local audio) or a **Podcast** feed, optionally select entries, then press **Start**. While a batch is running you can still add files — they join the live queue. Switch to **Dictation** (Ctrl+2) for microphone input.
 
-**Output:** a `.md` file next to each local audio file; podcast episodes write **audio + Markdown** into the folder chosen in the Podcast dialog (same stem, e.g. `2024 - Title.mp3` and `2024 - Title.md`). Existing `.md` files are skipped, so re-running a batch is idempotent.
+**Output:** a `.md` file next to each local audio file, with the same name; podcast episodes write **audio + Markdown** into the folder chosen in the Podcast dialog (same stem, e.g. `2024 - Title.mp3` and `2024 - Title.md`). Existing `.md` files are skipped, so re-running a batch is idempotent.
 
 ## Usage
 

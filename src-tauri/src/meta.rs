@@ -85,7 +85,24 @@ pub fn get_audio_metadata(audio_path: &Path) -> (String, Option<String>) {
     (title, year)
 }
 
-pub fn get_md_path(audio_path: &Path, title: &str, year: &Option<String>) -> PathBuf {
+/// Markdown output path for a local file: the audio file's own name with `.md`.
+///
+/// Not sanitized or shortened: the stem is already a valid name on this disk,
+/// and changing it would break the match with the audio file.
+pub fn get_md_path(audio_path: &Path) -> PathBuf {
+    let mut name = audio_path
+        .file_stem()
+        .unwrap_or_else(|| std::ffi::OsStr::new("audio"))
+        .to_os_string();
+    name.push(".md");
+    audio_path.with_file_name(name)
+}
+
+/// Path a local file's Markdown had while it was named after the audio tags.
+///
+/// Only used to recognise already-processed files, so upgrading does not
+/// re-transcribe an existing library.
+pub fn legacy_md_path(audio_path: &Path, title: &str, year: &Option<String>) -> PathBuf {
     let stem = match (
         year.clone(),
         title
@@ -195,11 +212,39 @@ fn md_file_name(stem: &str) -> String {
 mod tests {
     use super::AUDIO_EXTENSIONS;
     use super::{episode_stem, get_audio_path_for_episode, get_md_path_for_episode, is_iso_date};
-    use super::{sanitize_filename, MAX_STEM_CHARS};
+    use super::{get_md_path, legacy_md_path, sanitize_filename, MAX_STEM_CHARS};
     use std::path::{Component, Path};
 
     fn day(s: &str) -> Option<String> {
         Some(s.to_string())
+    }
+
+    #[test]
+    fn local_markdown_is_named_after_the_audio_file() {
+        for (audio, md) in [
+            ("Book - Part 1.mp3", "Book - Part 1.md"),
+            ("REC00000.MP3 Tape.MP3", "REC00000.MP3 Tape.md"),
+            ("Ep. 5 - Title.m4a", "Ep. 5 - Title.md"),
+        ] {
+            let dir = Path::new("/tmp/in");
+            assert_eq!(get_md_path(&dir.join(audio)), dir.join(md));
+        }
+        let long = format!("{}.mp3", "x".repeat(200));
+        assert_eq!(
+            get_md_path(Path::new(&long)),
+            Path::new(&format!("{}.md", "x".repeat(200)))
+        );
+    }
+
+    #[test]
+    fn legacy_local_markdown_was_named_after_the_tags() {
+        let audio = Path::new("/tmp/in/clip.mp3");
+        let dir = Path::new("/tmp/in");
+        assert_eq!(
+            legacy_md_path(audio, "Title", &Some("2024".into())),
+            dir.join("2024 - Title.md")
+        );
+        assert_eq!(legacy_md_path(audio, "Title", &None), dir.join("Title.md"));
     }
 
     /// Episode titles come straight from remote feeds, so nothing they contain may
