@@ -307,7 +307,7 @@ export const en = {
   "settings.speakerMore": "5+",
   "settings.speakerAutoNote": "VoxMD estimates the number itself — good for rounds with a changing cast.",
   "settings.speakerFixedNote": "A fixed number usually beats the automatic estimate.",
-  "settings.onThisMachine": "On this machine",
+  "settings.onThisMachine": "System",
   "settings.modelCacheLine": "Downloaded models",
   "settings.modelCacheNone": "Nothing downloaded yet",
   "settings.modelCacheSome": "{count} cached",

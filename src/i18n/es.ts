@@ -304,7 +304,7 @@ export const es: Messages = {
   "settings.speakerMore": "5+",
   "settings.speakerAutoNote": "VoxMD estima el número por su cuenta — útil cuando la composición cambia.",
   "settings.speakerFixedNote": "Un número fijo suele acertar más que la estimación automática.",
-  "settings.onThisMachine": "En este equipo",
+  "settings.onThisMachine": "Sistema",
   "settings.modelCacheLine": "Modelos descargados",
   "settings.modelCacheNone": "Todavía no hay descargas",
   "settings.modelCacheSome": "{count} en caché",

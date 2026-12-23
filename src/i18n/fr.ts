@@ -305,7 +305,7 @@ export const fr: Messages = {
   "settings.speakerMore": "5+",
   "settings.speakerAutoNote": "VoxMD estime le nombre lui-même — pratique quand la composition change.",
   "settings.speakerFixedNote": "Un nombre fixe vaut généralement mieux que l’estimation automatique.",
-  "settings.onThisMachine": "Sur cette machine",
+  "settings.onThisMachine": "System",
   "settings.modelCacheLine": "Modèles téléchargés",
   "settings.modelCacheNone": "Rien de téléchargé",
   "settings.modelCacheSome": "{count} en cache",
