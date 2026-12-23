@@ -505,7 +505,8 @@ fn rms(xs: &[f32]) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::rms;
+    use super::{is_harmless, rms};
+    use cpal::ErrorKind;
 
     #[test]
     fn only_running_stream_reports_are_harmless() {
