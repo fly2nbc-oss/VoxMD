@@ -195,7 +195,7 @@ export const fr: Messages = {
   "settings.keyAccepted": "Clé acceptée.",
   "settings.needKey": "Saisissez une clé pour générer des résumés.",
   "settings.summaryOff":
-    "Résumé désactivé dans la barre d’outils — ces champs ne sont pas utilisés.",
+    "Le résumé est désactivé dans la barre d’outils. La dictée et la narration utilisent quand même ces réglages.",
   "settings.providerSwitched":
     "Cette clé a été saisie pour le fournisseur précédent — remplacez-la puis vérifiez.",
   "settings.baseUrl": "URL de base de l’API",

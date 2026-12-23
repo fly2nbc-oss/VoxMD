@@ -194,7 +194,7 @@ export const it: Messages = {
   "settings.keyAccepted": "Chiave accettata.",
   "settings.needKey": "Inserisci una chiave per generare i riepiloghi.",
   "settings.summaryOff":
-    "Riepilogo disattivato nella barra degli strumenti — questi campi non vengono usati.",
+    "Il riepilogo è disattivato nella barra. Dettatura e narrazione usano comunque queste impostazioni.",
   "settings.providerSwitched":
     "Questa chiave è stata inserita per il fornitore precedente — sostituiscila e premi Verifica.",
   "settings.baseUrl": "URL di base dell’API",

@@ -193,7 +193,7 @@ export const de: Messages = {
   "settings.keyAccepted": "Schlüssel akzeptiert.",
   "settings.needKey": "Für Zusammenfassungen einen Schlüssel eintragen.",
   "settings.summaryOff":
-    "Zusammenfassung ist in der Symbolleiste aus — diese Felder werden nicht genutzt.",
+    "Zusammenfassung ist in der Symbolleiste aus. Diktat und Vertonen nutzen diese Angaben trotzdem.",
   "settings.providerSwitched":
     "Dieser Schlüssel gehört zum vorherigen Anbieter — ersetzen und „Prüfen“ drücken.",
   "settings.baseUrl": "API-Basis-URL",

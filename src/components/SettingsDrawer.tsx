@@ -370,7 +370,7 @@ export function SettingsDrawer({
           id="model"
           className="input"
           value={modelInList ? config.apiModel : ""}
-          disabled={!config.includeSummary || llmModelsLoading}
+          disabled={llmModelsLoading}
           onChange={(e) => {
             if (e.target.value) set("apiModel", e.target.value);
           }}
@@ -394,7 +394,6 @@ export function SettingsDrawer({
           className="input"
           placeholder={presetFor(config.llmProvider).defaultModel || "model-id"}
           value={config.apiModel}
-          disabled={!config.includeSummary}
           onChange={(e) => set("apiModel", e.target.value)}
         />
       )}
@@ -403,7 +402,6 @@ export function SettingsDrawer({
           className="input custom-model-row"
           placeholder={t("settings.modelId")}
           value={config.apiModel}
-          disabled={!config.includeSummary}
           onChange={(e) => set("apiModel", e.target.value)}
           aria-label={t("settings.modelId")}
         />
@@ -420,7 +418,6 @@ export function SettingsDrawer({
           <input
             type="checkbox"
             checked={allModels}
-            disabled={!config.includeSummary}
             onChange={(e) => setAllModels(e.target.checked)}
           />
           <span>{t("settings.olderModels", { n: hiddenModels })}</span>
@@ -729,7 +726,6 @@ export function SettingsDrawer({
               id="llmProvider"
               className="input"
               value={config.llmProvider}
-              disabled={!config.includeSummary}
               onChange={(e) => onProviderChange(e.target.value as LlmProvider)}
             >
               {LLM_PROVIDER_PRESETS.map((p) => (
@@ -750,7 +746,7 @@ export function SettingsDrawer({
               className="input"
               placeholder="https://api.deepseek.com"
               value={config.apiBaseUrl}
-              disabled={!config.includeSummary || urlLocked}
+              disabled={urlLocked}
               onChange={(e) => set("apiBaseUrl", e.target.value)}
             />
             <p className="field-hint">{t("settings.baseUrlHint")}</p>
@@ -767,7 +763,6 @@ export function SettingsDrawer({
                 type="password"
                 autoComplete="off"
                 value={config.apiKey}
-                disabled={!config.includeSummary}
                 onChange={(e) => {
                   setProviderSwitched(false);
                   set("apiKey", e.target.value);
@@ -776,7 +771,7 @@ export function SettingsDrawer({
               <button
                 type="button"
                 className="btn-secondary btn-sm nowrap"
-                disabled={!config.includeSummary || (!hasApiKey && !providerIsLocal) || verifying}
+                disabled={(!hasApiKey && !providerIsLocal) || verifying}
                 onClick={() => void verifyKey()}
                 title={t("settings.verifyTitle")}
               >
@@ -827,7 +822,6 @@ export function SettingsDrawer({
             isDefault={isSummarySystemLanguage}
             detected={detectedSystemSummaryLang}
             isoAriaLabel={t("lang.summaryIsoAria")}
-            disabled={!config.includeSummary}
             isoFallback={() =>
               (isTranscriptionAuto(config.language) ? "" : config.language) ||
               detectedSystemSummaryLang

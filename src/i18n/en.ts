@@ -197,7 +197,8 @@ export const en = {
   "settings.verifyTitle": "Check the key against the provider’s model list",
   "settings.keyAccepted": "Key accepted.",
   "settings.needKey": "Enter a key to generate summaries.",
-  "settings.summaryOff": "Summary is off in the toolbar — these fields are unused.",
+  "settings.summaryOff":
+    "Summary is off in the toolbar. Dictation and Narrate still use these settings.",
   "settings.providerSwitched":
     "This key was entered for the previous provider — replace it and press Verify.",
   "settings.baseUrl": "API base URL",

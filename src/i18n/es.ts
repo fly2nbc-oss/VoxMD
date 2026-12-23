@@ -194,7 +194,7 @@ export const es: Messages = {
   "settings.keyAccepted": "Clave aceptada.",
   "settings.needKey": "Introduce una clave para generar resúmenes.",
   "settings.summaryOff":
-    "Resumen desactivado en la barra de herramientas — estos campos no se usan.",
+    "El resumen está desactivado en la barra. El dictado y la narración siguen usando estos ajustes.",
   "settings.providerSwitched":
     "Esta clave se introdujo para el proveedor anterior — sustitúyela y pulsa Verificar.",
   "settings.baseUrl": "URL base de la API",
