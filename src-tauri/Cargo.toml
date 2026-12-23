@@ -35,7 +35,7 @@ async-openai = { version = "0.43", default-features = false, features = [
     "rustls",
     "chat-completion",
 ] }
-lofty = "0.24"
+lofty = "0.26"
 # Formats claimed in README: MP3, MP2, M4A/MP4, WAV, OGG, FLAC, WebM/MKV, AIFF, CAF (+ PCM).
 # `all` also pulls ALAC/ADPCM and is unnecessary attack surface.
 symphonia = { version = "0.6", default-features = false, features = [
