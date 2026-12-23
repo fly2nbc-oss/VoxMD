@@ -248,7 +248,8 @@ jobs:
         if: matrix.platform == 'windows-latest'
         shell: pwsh
         run: |
-          choco install vulkan-sdk -y --no-progress
+          # Pinned: 1.4.370 (2026-12-20) coincides with every Windows build failing.
+          choco install vulkan-sdk --version=1.4.363.1 -y --no-progress
           $sdk = Get-ChildItem "C:\VulkanSDK" -Directory | Sort-Object Name -Descending | Select-Object -First 1
           if (-not $sdk) {
             throw "Vulkan SDK not found under C:\VulkanSDK"
