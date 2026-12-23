@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), version
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-23
+
 ### Added
 
 - **A narration that stops early says why, and what to do.** The reason stays on the page until you dismiss it: used-up limit of the API key, too few credits, rejected key, provider busy, no connection. It also shows how many parts are finished; *Continue* goes on from there without paying for them again, and *Save finished part as MP3* joins the finished beginning into a file of its own.
