@@ -211,7 +211,7 @@ export const it: Messages = {
   "settings.summaryLanguageHint": "Lingua del testo scritto (non quella dell’audio parlato).",
 
   "settings.whisperIntro":
-    "Riconoscimento vocale locale su questo dispositivo. Produce la sezione trascrizione dell’output Markdown.",
+    "Trasforma l’audio nella sezione trascrizione del file Markdown.",
   "settings.whisperModel": "Modello Whisper",
   "settings.customPath": "Percorso personalizzato…",
   "settings.clearingCache": "Eliminazione…",
@@ -437,8 +437,6 @@ export const it: Messages = {
   "settings.sttCloudPrivacy": "Trascrizione nel cloud: ogni file audio di un lotto viene caricato su {provider}. La dettatura resta su questo computer.",
   "settings.sttKeyShared": "La stessa chiave usata dalla narrazione. Salvata solo su questo computer.",
   "settings.sttNeedKey": "Inserisci una chiave per trascrivere con questo motore. La narrazione usa la stessa chiave.",
-  "settings.whisperIntroCloud": "Trascrizione nel cloud: il fornitore trasforma l’audio nella sezione trascrizione del file Markdown.",
-  "settings.sttCloudUnused": "Non usato con un motore cloud. Modello Whisper, GPU e modelli locali dei parlanti valgono solo per Whisper (locale). La dettatura funziona sempre in locale.",
   "settings.speakersHintCloud": "{provider} riconosce da sé i parlanti. Non viene scaricato nulla.",
   "settings.speakerCountElevenlabs": "Passato a ElevenLabs come limite massimo. Con Auto decide ElevenLabs.",
   "settings.speakerCountXai": "xAI stabilisce da sé il numero di parlanti.",

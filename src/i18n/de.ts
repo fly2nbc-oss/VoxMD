@@ -211,7 +211,7 @@ export const de: Messages = {
     "Sprache des geschriebenen Texts (nicht die des gesprochenen Audios).",
 
   "settings.whisperIntro":
-    "Lokale Spracherkennung auf diesem Gerät. Erzeugt den Transkript-Abschnitt der Markdown-Ausgabe.",
+    "Macht aus Audio den Transkript-Teil der Markdown-Ausgabe.",
   "settings.whisperModel": "Whisper-Modell",
   "settings.customPath": "Eigener Pfad…",
   "settings.clearingCache": "Wird gelöscht…",
@@ -437,8 +437,6 @@ export const de: Messages = {
   "settings.sttCloudPrivacy": "Transkription in der Cloud: Jede Audiodatei eines Stapels wird zu {provider} hochgeladen. Das Diktat bleibt auf diesem Rechner.",
   "settings.sttKeyShared": "Derselbe Schlüssel wie beim Vertonen. Wird nur auf diesem Rechner gespeichert.",
   "settings.sttNeedKey": "Schlüssel eintragen, um damit zu transkribieren. Vertonen nutzt denselben Schlüssel.",
-  "settings.whisperIntroCloud": "Transkription in der Cloud: Der Anbieter macht aus dem Audio den Transkript-Teil der Markdown-Ausgabe.",
-  "settings.sttCloudUnused": "Wird bei der Transkription in der Cloud nicht genutzt. Whisper-Modell, GPU und die lokalen Sprechermodelle gelten nur für Whisper (lokal). Das Diktat läuft immer lokal.",
   "settings.speakersHintCloud": "{provider} kennzeichnet die Sprecher selbst. Es wird nichts heruntergeladen.",
   "settings.speakerCountElevenlabs": "Geht als Obergrenze an ElevenLabs. Bei Auto entscheidet ElevenLabs.",
   "settings.speakerCountXai": "xAI bestimmt die Zahl der Sprecher selbst.",

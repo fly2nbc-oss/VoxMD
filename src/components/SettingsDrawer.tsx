@@ -8,6 +8,7 @@ import {
   Languages,
   Loader2,
   Mic,
+  Monitor,
   Palette,
   Search,
   Sparkles,
@@ -23,7 +24,7 @@ import {
   type MessageKey,
   type UiLanguageSetting,
 } from "../i18n";
-import { engineLabel, isCloudEngine } from "../lib/cloudStt";
+import { engineLabel, isCloudEngine, TRANSCRIPTION_ENGINES } from "../lib/cloudStt";
 import { asMaxSpeakers, isSummarySystemLanguage, isTranscriptionAuto } from "../lib/configStore";
 import { CREDITS } from "../lib/credits";
 import { formatBytes, toMsg } from "../lib/jobs";
@@ -57,6 +58,7 @@ import { KeyLink } from "./KeyLink";
 import { KeyStorageHint } from "./KeyStorageHint";
 import { SettingsTransfer } from "./SettingsTransfer";
 import type { KeyStorage } from "../lib/secrets";
+import { Swap } from "./Swap";
 import { TranscriptionEngineSettings } from "./TranscriptionEngineSettings";
 import { providerLabel } from "../lib/tts";
 import { newestModels } from "../lib/modelVersions";
@@ -70,6 +72,7 @@ const TAB_ICON: Record<SettingsTab, typeof Sparkles> = {
   llm: Sparkles,
   dictation: Mic,
   voice: Volume2,
+  system: Monitor,
   about: Info,
 };
 
@@ -79,6 +82,7 @@ const TAB_LABEL: Record<SettingsTab, MessageKey> = {
   llm: "settings.tabLlm",
   dictation: "settings.tabDictation",
   voice: "settings.tabNarrate",
+  system: "settings.onThisMachine",
   about: "settings.tabAbout",
 };
 
@@ -323,6 +327,10 @@ export function SettingsDrawer({
         return config.ttsProvider === "xai"
           ? providerLabel("xai")
           : `${providerLabel("elevenlabs")} · ${config.elevenlabsModel}`;
+      case "system":
+        return `GPU ${config.useGpu && vulkanAvailable !== false ? t("common.on") : t("common.off")}${
+          cacheBytes > 0 ? ` · ${formatBytes(cacheBytes)}` : ""
+        }`;
       default:
         return "";
     }
@@ -499,17 +507,15 @@ export function SettingsDrawer({
     whisper: (
       <>
         <p className="field-hint settings-intro">
-          {cloud ? t("settings.whisperIntroCloud") : t("settings.whisperIntro")}
+          {t("settings.whisperIntro")}
         </p>
-        <TranscriptionEngineSettings config={config} ring={ring} set={set} keyStorage={keyStorage} />
-        <div className="settings-grid">
-          {cloud ? (
-            <div className={`field${ring("whisperModel")}`}>
-              <span className="field-label">{t("settings.whisperModel")}</span>
-              <p className="field-hint">{t("settings.sttCloudUnused")}</p>
-            </div>
-          ) : (
-            <div className={`field${ring("whisperModel")}`}>
+        <TranscriptionEngineSettings
+          config={config}
+          ring={ring}
+          set={set}
+          keyStorage={keyStorage}
+          modelField={
+            <div className="field">
               <label className="field-label" htmlFor="wmodel">
                 {t("settings.whisperModel")}
               </label>
@@ -560,23 +566,24 @@ export function SettingsDrawer({
                   : t("settings.whisperHintCustom")}
               </p>
             </div>
-          )}
-
-          <div className={`field${ring("language")}`}>
-            <span className="field-label">{t("settings.transcriptionLanguage")}</span>
-            <LanguagePicker
-              name="transcriptionLangMode"
-              value={config.language}
-              defaultValue="auto"
-              defaultLabel={t("lang.autoDetect")}
-              isDefault={isTranscriptionAuto}
-              isoAriaLabel={t("lang.transcriptionIsoAria")}
-              isoFallback={() => "de"}
-              onChange={(v) => set("language", v)}
-            />
-            <p className="field-hint">{t("settings.transcriptionLanguageHint")}</p>
-          </div>
-        </div>
+          }
+          languageField={
+            <div className={`field${ring("language")}`}>
+              <span className="field-label">{t("settings.transcriptionLanguage")}</span>
+              <LanguagePicker
+                name="transcriptionLangMode"
+                value={config.language}
+                defaultValue="auto"
+                defaultLabel={t("lang.autoDetect")}
+                isDefault={isTranscriptionAuto}
+                isoAriaLabel={t("lang.transcriptionIsoAria")}
+                isoFallback={() => "de"}
+                onChange={(v) => set("language", v)}
+              />
+              <p className="field-hint">{t("settings.transcriptionLanguageHint")}</p>
+            </div>
+          }
+        />
 
         <div className="settings-block">
           <span className="field-label">{t("settings.speakerSection")}</span>
@@ -589,13 +596,20 @@ export function SettingsDrawer({
               />
               <span>
                 <span className="option-title">{t("settings.speakerLabels")}</span>
-                <span className="field-hint">
-                  {cloud
-                    ? t("settings.speakersHintCloud", {
-                        provider: engineLabel(config.transcriptionEngine),
-                      })
-                    : t("settings.speakersHint")}
-                </span>
+                <Swap
+                  active={config.transcriptionEngine}
+                  variants={TRANSCRIPTION_ENGINES.map(
+                    (e) =>
+                      [
+                        e,
+                        <span key={e} className="field-hint">
+                          {isCloudEngine(e)
+                            ? t("settings.speakersHintCloud", { provider: engineLabel(e) })
+                            : t("settings.speakersHint")}
+                        </span>,
+                      ] as const,
+                  )}
+                />
               </span>
             </label>
 
@@ -618,97 +632,18 @@ export function SettingsDrawer({
                   </button>
                 ))}
               </div>
-              <p className="field-hint">
-                {config.transcriptionEngine === "elevenlabs"
-                  ? t("settings.speakerCountElevenlabs")
-                  : config.transcriptionEngine === "xai"
-                    ? t("settings.speakerCountXai")
-                    : config.maxSpeakers === 0
-                      ? t("settings.speakerAutoNote")
-                      : t("settings.speakerFixedNote")}
-              </p>
+              <Swap
+                active={
+                  cloud ? config.transcriptionEngine : config.maxSpeakers === 0 ? "auto" : "fixed"
+                }
+                variants={[
+                  ["auto", <p className="field-hint">{t("settings.speakerAutoNote")}</p>],
+                  ["fixed", <p className="field-hint">{t("settings.speakerFixedNote")}</p>],
+                  ["elevenlabs", <p className="field-hint">{t("settings.speakerCountElevenlabs")}</p>],
+                  ["xai", <p className="field-hint">{t("settings.speakerCountXai")}</p>],
+                ]}
+              />
             </div>
-          </div>
-        </div>
-
-        <div className="settings-block">
-          <span className="field-label">{t("settings.onThisMachine")}</span>
-          <div className="settings-grid">
-            {cloud ? null : (
-            <label className={`option-card${ring("useGpu")}`}>
-              <input
-                type="checkbox"
-                checked={config.useGpu}
-                disabled={vulkanAvailable === false}
-                onChange={(e) => set("useGpu", e.target.checked)}
-              />
-              <span>
-                <span className="option-title">
-                  {t("settings.useGpu")}
-                  <span
-                    className={`badge ${
-                      vulkanAvailable === true
-                        ? "badge-ok"
-                        : vulkanAvailable === false
-                          ? "badge-warn"
-                          : "badge-neutral"
-                    }`}
-                    title={t("settings.gpuBadgeTitle")}
-                  >
-                    {vulkanAvailable === true
-                      ? t("settings.gpuAvailable")
-                      : vulkanAvailable === false
-                        ? t("settings.gpuCpuOnly")
-                        : t("settings.gpuChecking")}
-                  </span>
-                </span>
-                <span className="field-hint">{t("settings.gpuHint")}</span>
-              </span>
-            </label>
-            )}
-
-            <label className={`option-card${ring("preventSleep")}`}>
-              <input
-                type="checkbox"
-                checked={config.preventSleep}
-                onChange={(e) => set("preventSleep", e.target.checked)}
-              />
-              <span>
-                <span className="option-title">{t("settings.preventSleep")}</span>
-                <span className="field-hint">{t("settings.preventSleepHint")}</span>
-              </span>
-            </label>
-          </div>
-
-          <div className={`cache-row${ring("whisperCache")}`}>
-            <span>
-              <span className="option-title">
-                {t("settings.modelCacheLine")}
-                {/* Size, not just a count: the difference between two cached
-                    models is 0.5 GB or 3 GB depending on which two. */}
-                {cacheBytes > 0 ? (
-                  <span className="badge badge-neutral">
-                    {t("settings.modelCacheSize", { size: formatBytes(cacheBytes) })}
-                  </span>
-                ) : null}
-              </span>
-              <span className="field-hint">
-                {cacheFiles === 0
-                  ? t("settings.modelCacheNone")
-                  : t("settings.modelCacheSome", { count: cacheFiles })}
-                {cacheStats?.dir ? ` · ${t("settings.modelCacheDir", { dir: cacheStats.dir })}` : ""}
-              </span>
-            </span>
-            <button
-              type="button"
-              className="btn-secondary btn-sm nowrap"
-              title={t("settings.freeSpaceTitle")}
-              disabled={clearingCache || cacheFiles === 0}
-              onClick={onClearCache}
-            >
-              {clearingCache ? <Loader2 size={16} className="icon spin" aria-hidden /> : null}
-              {clearingCache ? t("settings.clearingCache") : t("settings.freeSpace")}
-            </button>
           </div>
         </div>
       </>
@@ -888,6 +823,86 @@ export function SettingsDrawer({
 
     voice: (
       <NarrationSettings config={config} ring={ring} set={set} keyStorage={keyStorage} />
+    ),
+
+    system: (
+      <>
+        <div className="settings-grid">
+          <label className={`option-card${ring("useGpu")}`}>
+            <input
+              type="checkbox"
+              checked={config.useGpu}
+              disabled={vulkanAvailable === false}
+              onChange={(e) => set("useGpu", e.target.checked)}
+            />
+            <span>
+              <span className="option-title">
+                {t("settings.useGpu")}
+                <span
+                  className={`badge ${
+                    vulkanAvailable === true
+                      ? "badge-ok"
+                      : vulkanAvailable === false
+                        ? "badge-warn"
+                        : "badge-neutral"
+                  }`}
+                  title={t("settings.gpuBadgeTitle")}
+                >
+                  {vulkanAvailable === true
+                    ? t("settings.gpuAvailable")
+                    : vulkanAvailable === false
+                      ? t("settings.gpuCpuOnly")
+                      : t("settings.gpuChecking")}
+                </span>
+              </span>
+              <span className="field-hint">{t("settings.gpuHint")}</span>
+            </span>
+          </label>
+
+          <label className={`option-card${ring("preventSleep")}`}>
+            <input
+              type="checkbox"
+              checked={config.preventSleep}
+              onChange={(e) => set("preventSleep", e.target.checked)}
+            />
+            <span>
+              <span className="option-title">{t("settings.preventSleep")}</span>
+              <span className="field-hint">{t("settings.preventSleepHint")}</span>
+            </span>
+          </label>
+        </div>
+
+        <div className={`cache-row${ring("whisperCache")}`}>
+          <span>
+            <span className="option-title">
+              {t("settings.modelCacheLine")}
+              {/* Size, not just a count: the difference between two cached
+                  models is 0.5 GB or 3 GB depending on which two. */}
+              {cacheBytes > 0 ? (
+                <span className="badge badge-neutral">
+                  {t("settings.modelCacheSize", { size: formatBytes(cacheBytes) })}
+                </span>
+              ) : null}
+            </span>
+            <span className="field-hint">
+              {cacheFiles === 0
+                ? t("settings.modelCacheNone")
+                : t("settings.modelCacheSome", { count: cacheFiles })}
+              {cacheStats?.dir ? ` · ${t("settings.modelCacheDir", { dir: cacheStats.dir })}` : ""}
+            </span>
+          </span>
+          <button
+            type="button"
+            className="btn-secondary btn-sm nowrap"
+            title={t("settings.freeSpaceTitle")}
+            disabled={clearingCache || cacheFiles === 0}
+            onClick={onClearCache}
+          >
+            {clearingCache ? <Loader2 size={16} className="icon spin" aria-hidden /> : null}
+            {clearingCache ? t("settings.clearingCache") : t("settings.freeSpace")}
+          </button>
+        </div>
+      </>
     ),
 
     about: (

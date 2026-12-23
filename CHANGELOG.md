@@ -41,6 +41,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), version
 
 ### Fixed
 
+- **Settings ▸ Transcription no longer jumps when the engine is switched.** The API key of a cloud engine takes the place of the Whisper model, and everything else keeps its position. GPU, sleep and downloaded models moved to a page of their own, *On this machine*.
+
 - **The Markdown file of a local recording has the same name as the audio file.** It was named after the title tag, so `Book - Part 1.mp3` with the title "Part 1" became `Part 1.md`. A file already transcribed under the old name is still skipped.
 
 - **Provider, API key and model can always be edited.** The fields under *Settings ▸ Summary (LLM)* were locked while the Summary output was off, and that switch cannot be changed during a run, so the key was out of reach. Dictation and Narrate use the same key. Changes apply from the next run.

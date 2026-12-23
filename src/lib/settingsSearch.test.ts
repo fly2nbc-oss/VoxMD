@@ -83,7 +83,7 @@ describe("changedFields / changedSections", () => {
   it("names the changed keys and their sections", () => {
     const edited: AppConfig = { ...base, useGpu: !base.useGpu, apiModel: "gpt-4.1" };
     expect(changedFields(edited, base).sort()).toEqual(["apiModel", "useGpu"]);
-    expect([...changedSections(edited, base)].sort()).toEqual(["llm", "whisper"]);
+    expect([...changedSections(edited, base)].sort()).toEqual(["llm", "system"]);
   });
 
   /** Recent feeds are history and persist immediately — never an unsaved edit. */

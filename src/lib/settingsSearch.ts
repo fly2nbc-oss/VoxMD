@@ -2,7 +2,7 @@ import type { MessageKey } from "../i18n";
 import type { AppConfig } from "../types";
 
 /** Rail order, top to bottom. `about` is not a setting and sits apart. */
-export const SETTINGS_SECTIONS = ["appearance", "whisper", "llm", "dictation", "voice"] as const;
+export const SETTINGS_SECTIONS = ["appearance", "whisper", "llm", "dictation", "voice", "system"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export type SettingsTab = SettingsSection | "about";
 
@@ -82,7 +82,7 @@ export const SETTINGS_INDEX: SettingIndexEntry[] = [
   },
   {
     id: "useGpu",
-    section: "whisper",
+    section: "system",
     field: "useGpu",
     label: "settings.useGpu",
     hint: "search.gpuHint",
@@ -90,7 +90,7 @@ export const SETTINGS_INDEX: SettingIndexEntry[] = [
   },
   {
     id: "preventSleep",
-    section: "whisper",
+    section: "system",
     field: "preventSleep",
     label: "settings.preventSleep",
     hint: "search.preventSleepHint",
@@ -98,7 +98,7 @@ export const SETTINGS_INDEX: SettingIndexEntry[] = [
   },
   {
     id: "whisperCache",
-    section: "whisper",
+    section: "system",
     label: "search.modelCache",
     hint: "search.modelCacheHint",
     keywords: "cache speicher platte festplatte modelle leeren loeschen löschen disk storage",

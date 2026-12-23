@@ -1122,6 +1122,10 @@ select.input {
 .settings-tab-label {
   font-size: 12.5px;
   line-height: 1.25;
+  /* One line also when active: a wrap would push the rows below. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .settings-tab-value {
@@ -1299,6 +1303,19 @@ select.input {
 }
 
 /* §4.5: a segment group shares one `line` frame; only the chosen one is filled. */
+.swap {
+  display: grid;
+}
+
+.swap > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.swap-off {
+  visibility: hidden;
+}
+
 .segmented {
   display: flex;
   gap: 2px;

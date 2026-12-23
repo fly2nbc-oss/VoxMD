@@ -215,7 +215,7 @@ export const en = {
   "settings.summaryLanguageHint": "Language of the written summary (not the spoken audio).",
 
   "settings.whisperIntro":
-    "Local speech-to-text on this device. Produces the transcript section of the Markdown output.",
+    "Turns audio into the transcript section of the Markdown output.",
   "settings.whisperModel": "Whisper model",
   "settings.customPath": "Custom path…",
   "settings.clearingCache": "Deleting…",
@@ -440,8 +440,6 @@ export const en = {
   "settings.sttCloudPrivacy": "Transcription in the cloud: every audio file in a batch is uploaded to {provider}. Dictation stays on this computer.",
   "settings.sttKeyShared": "The same key Narrate uses. Stored on this computer only.",
   "settings.sttNeedKey": "Enter a key to transcribe with this engine. Narrate uses the same key.",
-  "settings.whisperIntroCloud": "Transcription in the cloud: the provider turns the audio into the transcript section of the Markdown output.",
-  "settings.sttCloudUnused": "Not used by a cloud engine. The Whisper model, the GPU and the local speaker models only apply to Whisper (local). Dictation always runs locally.",
   "settings.speakersHintCloud": "{provider} labels the speakers itself. Nothing is downloaded.",
   "settings.speakerCountElevenlabs": "Passed to ElevenLabs as the upper limit. Auto lets it decide.",
   "settings.speakerCountXai": "xAI decides the number of speakers itself.",
