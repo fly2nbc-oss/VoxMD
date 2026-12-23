@@ -21,7 +21,7 @@ use crate::config::AppConfig;
 use crate::llm::TranscriptLine;
 
 /// ElevenLabs' current batch model.
-pub const SCRIBE_MODEL: &str = "scribe_v2";
+pub const SCRIBE_MODEL: &str = "scribe_v3";
 /// xAI's batch model (also its default).
 pub const GROK_STT_MODEL: &str = "grok-voice-transcribe-2.0";
 /// xAI rejects larger uploads with 413; checked first so the user gets a reason.
