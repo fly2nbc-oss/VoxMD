@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), version
 
 ## [Unreleased]
 
+### Changed
+
+- **Dependencies updated.** `cpal` 0.18 (microphone capture), `lofty` 0.26 (audio tags), `async-openai` 0.43 and `lucide-react` 1.93. Dictation now also accepts microphones that deliver 24-bit samples, and a short audio dropout no longer ends it. Saved microphone choices stay valid.
+
 ## [1.3.0] - 2026-12-23
 
 ### Added

@@ -20,6 +20,11 @@ updates:
       # (see Cargo.toml). In the group it also failed every other Cargo update.
       # Drop this once pyannote-rs moves to a newer ort.
       - dependency-name: ort
+      # Has to match the ndarray that ort and pyannote-rs are built against
+      # (0.16): arrays from another version are a different type and do not
+      # compile. Drop this together with the ort pin.
+      - dependency-name: ndarray
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: npm
     directory: "/"

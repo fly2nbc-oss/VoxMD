@@ -4,7 +4,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, SampleFormat, SizedSample};
+use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample, I24, U24};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
@@ -59,18 +59,41 @@ pub struct MicrophoneInfo {
     pub is_default: bool,
 }
 
+/// The name shown in Settings and saved as the preferred microphone.
+///
+/// On Linux this stays the ALSA PCM id, as before cpal 0.17: several PCMs share
+/// one human-readable description, and saved settings hold the id.
+fn device_name(device: &cpal::Device) -> Option<String> {
+    let description = device.description().ok()?;
+    #[cfg(target_os = "linux")]
+    if let Some(id) = description.driver() {
+        return Some(id.to_string());
+    }
+    Some(description.name().to_string())
+}
+
+/// Reports cpal sends while the stream keeps running; they must not end dictation.
+fn is_harmless(kind: ErrorKind) -> bool {
+    matches!(
+        kind,
+        ErrorKind::Xrun | ErrorKind::RealtimeDenied | ErrorKind::DeviceChanged
+    )
+}
+
 pub fn list_microphones() -> Result<Vec<MicrophoneInfo>, String> {
     let host = cpal::default_host();
     let default_name = host
         .default_input_device()
-        .and_then(|d| d.name().ok())
+        .and_then(|d| device_name(&d))
         .unwrap_or_default();
     let devices = host
         .input_devices()
         .map_err(|e| format!("List microphones: {e}"))?;
     let mut out = Vec::new();
     for d in devices {
-        let Ok(name) = d.name() else { continue };
+        let Some(name) = device_name(&d) else {
+            continue;
+        };
         let is_default = name == default_name;
         out.push(MicrophoneInfo { name, is_default });
     }
@@ -195,7 +218,7 @@ fn pick_device(preferred: &str) -> Result<cpal::Device, String> {
     let host = cpal::default_host();
     if !preferred.trim().is_empty() {
         if let Ok(mut devices) = host.input_devices() {
-            if let Some(d) = devices.find(|d| d.name().ok().as_deref() == Some(preferred)) {
+            if let Some(d) = devices.find(|d| device_name(d).as_deref() == Some(preferred)) {
                 return Ok(d);
             }
         }
@@ -236,7 +259,7 @@ fn run_loop(app: AppHandle, model_path: &str, mic: &str, language: &str) -> Resu
     let supported = device
         .default_input_config()
         .map_err(|e| format!("Microphone config: {e}"))?;
-    let sample_rate = supported.sample_rate().0;
+    let sample_rate = supported.sample_rate();
     let channels = supported.channels() as usize;
 
     let buf = Arc::new(Mutex::new(CaptureBuf {
@@ -366,21 +389,23 @@ fn build_input_stream(
 ) -> Result<cpal::Stream, String> {
     let config = supported.config();
     match supported.sample_format() {
-        SampleFormat::F32 => open_stream::<f32>(device, &config, buf, err_flag),
-        SampleFormat::F64 => open_stream::<f64>(device, &config, buf, err_flag),
-        SampleFormat::I8 => open_stream::<i8>(device, &config, buf, err_flag),
-        SampleFormat::I16 => open_stream::<i16>(device, &config, buf, err_flag),
-        SampleFormat::I32 => open_stream::<i32>(device, &config, buf, err_flag),
-        SampleFormat::U8 => open_stream::<u8>(device, &config, buf, err_flag),
-        SampleFormat::U16 => open_stream::<u16>(device, &config, buf, err_flag),
-        SampleFormat::U32 => open_stream::<u32>(device, &config, buf, err_flag),
+        SampleFormat::F32 => open_stream::<f32>(device, config, buf, err_flag),
+        SampleFormat::F64 => open_stream::<f64>(device, config, buf, err_flag),
+        SampleFormat::I8 => open_stream::<i8>(device, config, buf, err_flag),
+        SampleFormat::I16 => open_stream::<i16>(device, config, buf, err_flag),
+        SampleFormat::I24 => open_stream::<I24>(device, config, buf, err_flag),
+        SampleFormat::I32 => open_stream::<i32>(device, config, buf, err_flag),
+        SampleFormat::U8 => open_stream::<u8>(device, config, buf, err_flag),
+        SampleFormat::U16 => open_stream::<u16>(device, config, buf, err_flag),
+        SampleFormat::U24 => open_stream::<U24>(device, config, buf, err_flag),
+        SampleFormat::U32 => open_stream::<u32>(device, config, buf, err_flag),
         other => Err(format!("Unsupported microphone sample format: {other}")),
     }
 }
 
 fn open_stream<T>(
     device: &cpal::Device,
-    config: &cpal::StreamConfig,
+    config: cpal::StreamConfig,
     buf: Option<Arc<Mutex<CaptureBuf>>>,
     err_flag: Arc<Mutex<Option<String>>>,
 ) -> Result<cpal::Stream, String>
@@ -399,7 +424,10 @@ where
                 }
                 store_level(rms_of(data));
             },
-            move |err| {
+            move |err: cpal::Error| {
+                if is_harmless(err.kind()) {
+                    return;
+                }
                 *err_flag.lock().unwrap_or_else(|e| e.into_inner()) = Some(err.to_string());
             },
             None,
@@ -478,6 +506,15 @@ fn rms(xs: &[f32]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::rms;
+
+    #[test]
+    fn only_running_stream_reports_are_harmless() {
+        assert!(is_harmless(ErrorKind::Xrun));
+        assert!(is_harmless(ErrorKind::RealtimeDenied));
+        assert!(is_harmless(ErrorKind::DeviceChanged));
+        assert!(!is_harmless(ErrorKind::DeviceNotAvailable));
+        assert!(!is_harmless(ErrorKind::StreamInvalidated));
+    }
 
     #[test]
     fn rms_of_zeros_is_zero() {
