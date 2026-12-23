@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
-import { etaSeconds, trackEta, type EtaTrack } from "../lib/tts";
+import { etaSeconds, isUnfinished, trackEta, type EtaTrack } from "../lib/tts";
 import type { VoiceCompletePayload, VoiceProgressPayload } from "../types";
 
 export interface VoiceEvents {
@@ -11,6 +11,9 @@ export interface VoiceEvents {
   setProgress: React.Dispatch<React.SetStateAction<VoiceProgressPayload | null>>;
   /** Last finished run; `seq` grows so the view can tell a new result from a remount. */
   result: (VoiceCompletePayload & { seq: number }) | null;
+  /** The last run if it did not finish; stays until dismissed or the next start. */
+  unfinished: VoiceCompletePayload | null;
+  setUnfinished: React.Dispatch<React.SetStateAction<VoiceCompletePayload | null>>;
 }
 
 /**
@@ -22,6 +25,7 @@ export function useVoiceEvents(): VoiceEvents {
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<VoiceProgressPayload | null>(null);
   const [result, setResult] = useState<(VoiceCompletePayload & { seq: number }) | null>(null);
+  const [unfinished, setUnfinished] = useState<VoiceCompletePayload | null>(null);
   const etaRef = useRef<EtaTrack | null>(null);
 
   useEffect(() => {
@@ -52,6 +56,7 @@ export function useVoiceEvents(): VoiceEvents {
           setProgress(null);
           etaRef.current = null;
           setResult((prev) => ({ ...e.payload, seq: (prev?.seq ?? 0) + 1 }));
+          setUnfinished(isUnfinished(e.payload) ? e.payload : null);
         }),
       );
     })();
@@ -61,5 +66,5 @@ export function useVoiceEvents(): VoiceEvents {
     };
   }, []);
 
-  return { running, setRunning, progress, setProgress, result };
+  return { running, setRunning, progress, setProgress, result, unfinished, setUnfinished };
 }

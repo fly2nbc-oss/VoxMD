@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { defaultConfig } from "../defaults";
-import { estimateUsd, etaSeconds, forProvider, pricePerMillion, scriptChars, trackEta, ttsKey } from "./tts";
+import {
+  estimateUsd,
+  etaSeconds,
+  failureAdvice,
+  forProvider,
+  isUnfinished,
+  pricePerMillion,
+  scriptChars,
+  trackEta,
+  ttsKey,
+} from "./tts";
 import type { VoiceScript } from "../types";
 
 const script: VoiceScript = {
@@ -60,5 +70,21 @@ describe("eta", () => {
     expect(trackEta(a, { stage: "analyze", done: 5 }, 1)).toBe(a);
     expect(trackEta(a, { stage: "speak", done: 0 }, 2).stage).toBe("speak");
     expect(trackEta(a, { stage: "analyze", done: 1 }, 3).d0).toBe(1);
+  });
+});
+
+describe("unfinished narration", () => {
+  it("reports every failure, and a cancel only when parts are finished", () => {
+    expect(isUnfinished({ outputPath: "a.mp3" })).toBe(false);
+    expect(isUnfinished({ error: "ElevenLabs: HTTP 401", partsDone: 0 })).toBe(true);
+    expect(isUnfinished({ error: "Cancelled.", cancelled: true, partsDone: 0 })).toBe(false);
+    expect(isUnfinished({ error: "Cancelled.", cancelled: true, partsDone: 3 })).toBe(true);
+  });
+
+  it("has advice for the known causes and none for the rest", () => {
+    expect(failureAdvice("keyLimit")).toBe("voice.whyKeyLimit");
+    expect(failureAdvice("quota")).toBe("voice.whyQuota");
+    expect(failureAdvice("other")).toBeNull();
+    expect(failureAdvice(undefined)).toBeNull();
   });
 });

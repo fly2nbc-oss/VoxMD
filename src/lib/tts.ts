@@ -1,4 +1,12 @@
-import type { AppConfig, TtsProvider, VoiceProgressPayload, VoiceScript } from "../types";
+import type { MessageKey } from "../i18n";
+import type {
+  AppConfig,
+  TtsProvider,
+  VoiceCompletePayload,
+  VoiceFailureReason,
+  VoiceProgressPayload,
+  VoiceScript,
+} from "../types";
 
 /**
  * ElevenLabs models offered in Settings until the account's own list
@@ -44,6 +52,33 @@ export function ttsKey(config: AppConfig): string {
 
 export function providerLabel(p: TtsProvider): string {
   return p === "xai" ? "xAI Grok" : "ElevenLabs";
+}
+
+/**
+ * Whether a finished run leaves something to say: every failure does, a cancel
+ * only when there are finished parts to continue from or to save.
+ */
+export function isUnfinished(r: VoiceCompletePayload): boolean {
+  if (r.outputPath) return false;
+  return r.cancelled ? (r.partsDone ?? 0) > 0 : !!r.error;
+}
+
+/** What the user can do about a failure; `null` leaves the provider's message to speak for itself. */
+export function failureAdvice(reason: VoiceFailureReason | undefined): MessageKey | null {
+  switch (reason) {
+    case "keyLimit":
+      return "voice.whyKeyLimit";
+    case "quota":
+      return "voice.whyQuota";
+    case "key":
+      return "voice.whyKey";
+    case "busy":
+      return "voice.whyBusy";
+    case "network":
+      return "voice.whyNetwork";
+    default:
+      return null;
+  }
 }
 
 /** Voice ids belong to one provider; a script made for another loses them. */

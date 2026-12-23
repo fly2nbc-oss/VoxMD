@@ -11,7 +11,8 @@
 //!    are cached in a hidden folder next to the output, keyed by provider,
 //!    voice, language and text, so a cancelled or failed run resumes without
 //!    paying twice. The pieces are joined frame by frame (`mp3.rs`) with silent
-//!    frames for the pauses; the cache is removed after success.
+//!    frames for the pauses; the cache is removed after success. After a failed
+//!    or cancelled run `export_parts` joins what is there into a separate file.
 //!
 //! The output never overwrites a file VoxMD did not write: `<stem>.mp3` when it
 //! is free (or is the file a previous run recorded in the script), otherwise
@@ -800,6 +801,148 @@ pub async fn build_script(
     .await
 }
 
+/// What kind of failure ended a run, so the UI can say what to do about it.
+/// The providers' own wording is all there is to go by for the quota cases:
+/// ElevenLabs answers 401 for a used-up key, the same status as for a wrong one.
+fn failure_reason(error: &str) -> &'static str {
+    let e = error.to_lowercase();
+    let Some(i) = e.find("http ") else {
+        return if e.starts_with("elevenlabs:") || e.starts_with("xai:") {
+            "network"
+        } else {
+            "other"
+        };
+    };
+    let code = &e[i + 5..];
+    if e.contains("api key") && e.contains("quota") {
+        "keyLimit"
+    } else if code.starts_with("402") || e.contains("quota") || e.contains("credits") {
+        "quota"
+    } else if code.starts_with("401") || code.starts_with("403") {
+        "key"
+    } else if code.starts_with("429") || code.starts_with("408") || code.starts_with('5') {
+        "busy"
+    } else {
+        "other"
+    }
+}
+
+/// Every piece in speaking order: its segment, the piece, the pause before it.
+fn in_order(planned: &[(Vec<Piece>, u32)]) -> Vec<(usize, &Piece, u32)> {
+    let mut jobs = Vec::new();
+    let mut pending_pause = LEAD_IN_MS;
+    for (si, (pieces, pause)) in planned.iter().enumerate() {
+        for piece in pieces {
+            jobs.push((si, piece, pending_pause));
+            pending_pause = 0;
+        }
+        pending_pause = *pause;
+    }
+    jobs
+}
+
+/// The finished pieces from the start up to the first missing one, as cache
+/// files with the pause before each, and the number of pieces in the script.
+/// Later pieces that happen to be done are left out: a file with a hole in the
+/// middle would be mistaken for the text.
+fn finished_parts(
+    cfg: &AppConfig,
+    text_path: &Path,
+    script: &VoiceScript,
+) -> Result<(Vec<(PathBuf, u32)>, usize), String> {
+    let provider = Provider::from_config(cfg)?;
+    let planned = plan(script, &provider)?;
+    let cache = cache_dir(&output_path(text_path, script.output_file.as_deref()));
+    let jobs = in_order(&planned);
+    let total = jobs.len();
+    let done = jobs
+        .into_iter()
+        .map(|(_, piece, pause)| {
+            let key = cache_key(&provider, &script.language, piece);
+            (cache.join(format!("{key}.mp3")), pause)
+        })
+        .take_while(|(f, _)| std::fs::metadata(f).is_ok_and(|m| m.len() > 0))
+        .collect();
+    Ok((done, total))
+}
+
+/// A free name for the partial narration; an existing file is never replaced.
+fn partial_path(text_path: &Path) -> PathBuf {
+    let stem = text_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("narration");
+    let mut n = 1;
+    loop {
+        let suffix = if n == 1 {
+            String::new()
+        } else {
+            format!(" {n}")
+        };
+        let p = text_path.with_file_name(format!("{stem} (VoxMD partial{suffix}).mp3"));
+        if !p.exists() {
+            return p;
+        }
+        n += 1;
+    }
+}
+
+/// Joins the finished pieces of an unfinished run into its own MP3. The pieces
+/// stay where they are, so the narration can still be completed.
+pub fn export_parts(
+    cfg: &AppConfig,
+    text_path: &Path,
+    script: &VoiceScript,
+) -> Result<PathBuf, String> {
+    let (done, _) = finished_parts(cfg, text_path, script)?;
+    if done.is_empty() {
+        return Err("No finished parts for these directions.".to_string());
+    }
+    let out = partial_path(text_path);
+    join_parts(&done, &out)?;
+    Ok(out)
+}
+
+fn join_parts(parts: &[(PathBuf, u32)], output: &Path) -> Result<(), String> {
+    let tmp = output.with_extension("mp3.part");
+    let write = || -> Result<(), String> {
+        let file = std::fs::File::create(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        let mut out = std::io::BufWriter::new(file);
+        let mut format: Option<mp3::FrameInfo> = None;
+        for (path, pause) in parts {
+            let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            append_piece(&mut out, &bytes, *pause, &mut format)?;
+        }
+        out.flush().map_err(|e| e.to_string())
+    };
+    let result = write().and_then(|()| {
+        std::fs::rename(&tmp, output).map_err(|e| format!("{}: {e}", output.display()))
+    });
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// The pause, then the audio frames of one piece. `format` is that of the first
+/// piece with a readable frame; the silence is made to match it.
+fn append_piece(
+    out: &mut impl std::io::Write,
+    bytes: &[u8],
+    pause: u32,
+    format: &mut Option<mp3::FrameInfo>,
+) -> Result<(), String> {
+    let (frames, info) = mp3::audio_frames(bytes);
+    if format.is_none() {
+        *format = info;
+    }
+    if let Some(f) = format.as_ref() {
+        out.write_all(&mp3::silence(f, pause))
+            .map_err(|e| e.to_string())?;
+    }
+    out.write_all(frames).map_err(|e| e.to_string())
+}
+
 /// The narration run. Emits `voice_progress` (stage `speak`, characters done
 /// of total) and exactly one `voice_complete`.
 pub async fn run(app: AppHandle, cfg: AppConfig, text_path: PathBuf, mut script: VoiceScript) {
@@ -808,8 +951,19 @@ pub async fn run(app: AppHandle, cfg: AppConfig, text_path: PathBuf, mut script:
     let cancelled = CANCEL.load(Ordering::SeqCst);
     let payload = match &result {
         Ok(out) => serde_json::json!({ "outputPath": out.display().to_string() }),
-        Err(e) if cancelled => serde_json::json!({ "cancelled": true, "error": e }),
-        Err(e) => serde_json::json!({ "error": e }),
+        Err(e) => {
+            let (done, total) = finished_parts(&cfg, &text_path, &script)
+                .map(|(d, n)| (d.len(), n))
+                .unwrap_or_default();
+            serde_json::json!({
+                "error": e,
+                "cancelled": cancelled,
+                "reason": failure_reason(e),
+                "partsDone": done,
+                "partsTotal": total,
+                "textPath": text_path.display().to_string(),
+            })
+        }
     };
     let _ = app.emit("voice_complete", payload);
 }
@@ -850,15 +1004,7 @@ async fn run_inner(
     // SPEAK_CONCURRENCY at a time, written in order as they arrive, straight
     // to disk: hours of audio never sit in memory as one buffer.
     let n_segments = planned.len();
-    let mut jobs: Vec<(usize, &Piece, u32)> = Vec::new();
-    let mut pending_pause = LEAD_IN_MS;
-    for (si, (pieces, pause)) in planned.iter().enumerate() {
-        for piece in pieces {
-            jobs.push((si, piece, pending_pause));
-            pending_pause = 0;
-        }
-        pending_pause = *pause;
-    }
+    let jobs = in_order(&planned);
 
     let tmp = output.with_extension("mp3.part");
     let result = async {
@@ -882,15 +1028,7 @@ async fn run_inner(
                 .next()
                 .await
                 .ok_or_else(|| "Narration stopped early.".to_string())??;
-            let (frames, info) = mp3::audio_frames(&bytes);
-            if format.is_none() {
-                format = info;
-            }
-            if let Some(f) = &format {
-                out.write_all(&mp3::silence(f, *pause))
-                    .map_err(|e| e.to_string())?;
-            }
-            out.write_all(frames).map_err(|e| e.to_string())?;
+            append_piece(&mut out, &bytes, *pause, &mut format)?;
             done += piece.text.chars().count();
             emit(done, format!("Segment {} of {n_segments}", si + 1));
         }
@@ -1075,6 +1213,68 @@ mod tests {
         assert_eq!(output_path(&text, None), dir.join("Folge (VoxMD).mp3"));
         let ours = dir.join("Folge.mp3").display().to_string();
         assert_eq!(output_path(&text, Some(&ours)), dir.join("Folge.mp3"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failures_are_told_apart() {
+        for (error, reason) in [
+            ("ElevenLabs: HTTP 401 This request exceeds your API key (Test) quota of 10000. You have 35 credits remaining, while 84 credits are required for this request.", "keyLimit"),
+            ("ElevenLabs: HTTP 401 This request exceeds your quota of 40000. You have 12 credits remaining.", "quota"),
+            ("ElevenLabs: HTTP 401 Invalid API key", "key"),
+            ("xAI: HTTP 402 Payment required", "quota"),
+            ("ElevenLabs: HTTP 429 too_many_concurrent_requests", "busy"),
+            ("xAI: HTTP 503 unavailable", "busy"),
+            ("ElevenLabs: error sending request for url", "network"),
+            ("ElevenLabs: HTTP 400 Unsupported language", "other"),
+            ("No voice chosen for Anna.", "other"),
+        ] {
+            assert_eq!(failure_reason(error), reason, "{error}");
+        }
+    }
+
+    #[test]
+    fn a_partial_file_holds_the_finished_start_and_keeps_the_parts() {
+        let dir = std::env::temp_dir().join(format!("voxmd-partial-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = dir.join("Folge.md");
+        let cfg = AppConfig {
+            tts_provider: "elevenlabs".into(),
+            elevenlabs_api_key: "test".into(),
+            ..Default::default()
+        };
+        let mut script = plain_script("Eins.", "de");
+        script.voice_mode = "single".into();
+        script.single_voice_id = Some("v".into());
+        script.segments = ["Eins.", "Zwei.", "Drei.", "Vier."]
+            .iter()
+            .map(|t| seg("S1", t))
+            .collect();
+        assert!(export_parts(&cfg, &text, &script).is_err());
+
+        // One silent MPEG-1 Layer III frame at 128 kbit/s stands in for speech.
+        let mut frame = vec![0xFF, 0xFB, 0x90, 0xC4];
+        frame.resize(417, 0);
+        let provider = Provider::from_config(&cfg).unwrap();
+        let cache = cache_dir(&output_path(&text, None));
+        std::fs::create_dir_all(&cache).unwrap();
+        let planned = plan(&script, &provider).unwrap();
+        // The third piece is missing, the fourth is there.
+        for i in [0, 1, 3] {
+            let key = cache_key(&provider, "de", &planned[i].0[0]);
+            std::fs::write(cache.join(format!("{key}.mp3")), &frame).unwrap();
+        }
+        let (done, total) = finished_parts(&cfg, &text, &script).unwrap();
+        assert_eq!((done.len(), total), (2, 4));
+        assert_eq!((done[0].1, done[1].1), (LEAD_IN_MS, 400));
+
+        let first = export_parts(&cfg, &text, &script).unwrap();
+        assert_eq!(first, dir.join("Folge (VoxMD partial).mp3"));
+        assert!(std::fs::metadata(&first).unwrap().len() > 2 * 417);
+        let second = export_parts(&cfg, &text, &script).unwrap();
+        assert_eq!(second, dir.join("Folge (VoxMD partial 2).mp3"));
+        assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 3);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

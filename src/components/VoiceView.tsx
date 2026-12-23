@@ -30,6 +30,7 @@ import {
   SEGMENTS_PER_PAGE,
   ttsKey,
 } from "../lib/tts";
+import { VoiceUnfinished } from "./VoiceUnfinished";
 import type { AppConfig, OpenedText, TtsVoice, VoiceScript, VoiceSegment } from "../types";
 
 /** What the view is working on; kept in `App` so a mode switch does not lose it. */
@@ -113,6 +114,8 @@ export function VoiceView({
   const voicesError = current ? voiceList.error : "";
   const voicesLoading = voiceKey !== "" && !current;
 
+  const [exporting, setExporting] = useState(false);
+
   // Voice ids belong to one provider: switching provider clears them.
   useEffect(() => {
     const current = doc?.script;
@@ -145,7 +148,7 @@ export function VoiceView({
     } else if (r.cancelled) {
       onStatus(t("voice.cancelled"));
     } else if (r.error) {
-      onStatus(r.error);
+      onStatus(t("voice.unfinishedFailed"));
     }
   }, [events.result, doc, onDocChange, onStatus, t]);
 
@@ -288,6 +291,7 @@ export function VoiceView({
       // Saved first: the directions are the record of what was spoken.
       await invoke("voice_save_script", { path: doc.opened.path, script: doc.script });
       onDocChange({ ...doc, dirty: false });
+      events.setUnfinished(null);
       events.setProgress({ stage: "speak", done: 0, total: chars, message: "" });
       events.setRunning(true);
       await invoke("start_voicing", { config, path: doc.opened.path, script: doc.script });
@@ -295,6 +299,24 @@ export function VoiceView({
       events.setRunning(false);
       events.setProgress(null);
       onStatus(toMsg(e));
+    }
+  };
+
+  const exportParts = async () => {
+    if (!doc?.script) return;
+    setExporting(true);
+    try {
+      const path = await invoke<string>("voice_export_parts", {
+        config,
+        path: doc.opened.path,
+        script: doc.script,
+      });
+      onStatus(t("voice.partialSaved", { path }));
+      onRevealResult(path);
+    } catch (e) {
+      onStatus(toMsg(e));
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -331,6 +353,8 @@ export function VoiceView({
     { label: "voice.stepVoices", done: !!script && !missingVoice },
     { label: "voice.stepNarrate", done: !!resultPath && !running },
   ];
+  const unfinished =
+    !running && events.unfinished?.textPath === doc?.opened.path ? events.unfinished : null;
   const currentStep = steps.findIndex((s) => !s.done);
 
   const voiceSelect = (value: string | null | undefined, onChange: (id: string) => void, label: string) => (
@@ -431,6 +455,18 @@ export function VoiceView({
           </li>
         ))}
       </ol>
+
+      {unfinished && script ? (
+        <VoiceUnfinished
+          run={unfinished}
+          provider={config.ttsProvider}
+          canContinue={hasKey && !missingVoice && !analyzing}
+          exporting={exporting}
+          onContinue={() => void start()}
+          onExport={() => void exportParts()}
+          onDismiss={() => events.setUnfinished(null)}
+        />
+      ) : null}
 
       {!hasKey ? (
         <div className="notice-inline">

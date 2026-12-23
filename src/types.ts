@@ -131,7 +131,16 @@ export interface VoiceCompletePayload {
   outputPath?: string;
   error?: string;
   cancelled?: boolean;
+  /** Why a run failed (`failure_reason` in `voice.rs`). */
+  reason?: VoiceFailureReason;
+  /** Finished pieces from the start of the text, and how many it has. */
+  partsDone?: number;
+  partsTotal?: number;
+  /** The text the unfinished run belongs to. */
+  textPath?: string;
 }
+
+export type VoiceFailureReason = "keyLimit" | "quota" | "key" | "busy" | "network" | "other";
 
 /** One entry in the podcast-dialog recent list. */
 export interface PodcastRecent {

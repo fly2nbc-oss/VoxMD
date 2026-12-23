@@ -263,6 +263,21 @@ fn cancel_voicing() {
     voice::request_cancel();
 }
 
+/// Joins the finished parts of an unfinished narration into a separate MP3 and
+/// returns its path. Refused while a run is writing to the same cache.
+#[tauri::command(async)]
+fn voice_export_parts(
+    config: AppConfig,
+    path: String,
+    script: voice::VoiceScript,
+) -> Result<String, String> {
+    if voice::is_voicing() {
+        return Err("A narration is already running.".to_string());
+    }
+    voice::export_parts(&config, std::path::Path::new(&path), &script)
+        .map(|p| p.display().to_string())
+}
+
 #[tauri::command]
 fn voicing_state() -> bool {
     voice::is_voicing()
@@ -381,6 +396,7 @@ pub fn run() {
             tts_verify_key,
             start_voicing,
             cancel_voicing,
+            voice_export_parts,
             voicing_state,
         ])
         .run(tauri::generate_context!())
