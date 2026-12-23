@@ -340,6 +340,31 @@ mod tests {
         p
     }
 
+    /// Some voice recorders write MPEG Layer II into files named `.mp3`, which
+    /// used to fail with "unsupported audio codec".
+    #[test]
+    fn decodes_layer_2_audio_named_mp3() {
+        let path = std::env::temp_dir().join("voxmd-audio-test-layer2.mp3");
+        std::fs::write(&path, include_bytes!("../testdata/tone-440hz-32k.mp2")).expect("write mp2");
+        let samples = decode_file_to_mono_16k(&path, || false);
+        let _ = std::fs::remove_file(&path);
+        let samples = samples.expect("decode mp2");
+
+        let rate = TARGET_RATE as usize;
+        assert!(
+            samples.len().abs_diff(rate) < rate / 10,
+            "expected about one second, got {} samples",
+            samples.len()
+        );
+        // A 440 Hz tone rises through zero 440 times a second.
+        let middle = &samples[rate / 4..rate * 3 / 4];
+        let rises = middle
+            .windows(2)
+            .filter(|w| w[0] < 0.0 && w[1] >= 0.0)
+            .count();
+        assert!(rises.abs_diff(220) <= 3, "expected about 220, got {rises}");
+    }
+
     #[test]
     fn decodes_a_real_file_to_16k_mono() {
         let path = temp_path("stereo48k");

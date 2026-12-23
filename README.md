@@ -62,7 +62,7 @@ Theme preference is System / Light / Dark in *Settings ▸ Appearance*.
 - **API keys in the system keychain**: Windows Credential Manager, or on Linux the Secret Service (GNOME Keyring, KWallet, KeePassXC) — not in the settings file. Without a keychain they stay in the file, and Settings says so.
 - **Move settings to another computer**: *Settings ▸ About* exports every setting, optionally with the API keys, to one `.voxmd-settings` file — encrypted with a password if you give one — and imports it on the other machine.
 - **Whisper models**: Preset names (e.g. `turbo`) download from Hugging Face into `~/.cache/voxmd/whisper/`; **Custom path…** + **Choose…** for a local `.bin` / `.gguf`.
-- **Audio formats**: MP3, M4A, MP4, WAV, OGG, FLAC, WebM, OPUS, MKA, MKV, AIFF, CAF (decoded via Symphonia). Containers Symphonia cannot demux (`.mov`, `.avi`, `.wmv`, `.mpeg`) stay unsupported.
+- **Audio formats**: MP3, MP2, M4A, MP4, WAV, OGG, FLAC, WebM, OPUS, MKA, MKV, AIFF, CAF (decoded via Symphonia). Containers Symphonia cannot demux (`.mov`, `.avi`, `.wmv`, `.mpeg`) stay unsupported.
 - **Optional Vulkan**: Cargo feature `gpu-vulkan`. The loader is opened at runtime (missing `libvulkan` does not prevent startup; Whisper falls back to CPU).
 
 ## Quick Start
@@ -133,7 +133,7 @@ Each section is controlled by the **output chips** above the queue. Transcript l
 | Linux    | ✅ tested on Ubuntu runner | ✅ |
 | Windows  | ✅ | ✅ |
 
-Audio formats: MP3, M4A, MP4, WAV, OGG, FLAC, WebM, OPUS, MKA, MKV, AIFF, CAF.
+Audio formats: MP3, MP2, M4A, MP4, WAV, OGG, FLAC, WebM, OPUS, MKA, MKV, AIFF, CAF.
 
 ## Development & Build
 
